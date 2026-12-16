@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Robô ao vivo</title>
+<link rel="manifest" href="manifest.json">
 <style>
   html,body{margin:0;height:100%;overflow:hidden;background:#12141c;font-family:system-ui,sans-serif;color:#fff}
   body>canvas:not(#jogo){display:block;touch-action:none}
@@ -19,6 +20,13 @@
   .box{z-index:2}
   #status{bottom:calc(74px + env(safe-area-inset-bottom))}
   [hidden]{display:none!important}
+  #verDiario{position:fixed;right:16px;top:calc(112px + env(safe-area-inset-top));z-index:2;border:0;border-radius:99px;padding:10px 16px;background:#000a;color:#fff;font:600 14px system-ui}
+  #recados{position:fixed;right:16px;top:calc(158px + env(safe-area-inset-top));z-index:2;border:0;border-radius:99px;padding:10px 16px;background:#000a;color:#fff;font:600 14px system-ui}
+  #livro{position:fixed;left:16px;right:16px;top:calc(66px + env(safe-area-inset-top));max-width:440px;max-height:70%;overflow:auto;margin:auto;z-index:5;padding:16px 20px;border-radius:6px 16px 16px 6px;border-left:10px solid #8a2f3b;background:#fdf6e3;color:#2b2420;font:16px/1.5 Georgia,serif}
+  #livro h2{margin:0;font-size:20px}
+  #livro h3{margin:14px 0 2px;font-size:15px;color:#8a2f3b}
+  #livro p{margin:0;overflow-wrap:anywhere}
+  #livro button{float:right;border:0;background:none;font-size:20px;color:#2b2420}
   #abrir{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:3;border:0;border-radius:14px;padding:13px;background:#1f8f6a;color:#fff;font:700 16px system-ui}
   #aviso{position:fixed;left:16px;right:16px;top:calc(10px + env(safe-area-inset-top));z-index:6;padding:14px 16px;border-radius:14px;background:#fff;color:#111;font-weight:700}
   #zap{position:fixed;left:0;right:0;bottom:0;height:68%;max-width:520px;margin:auto;z-index:5;display:flex;flex-direction:column;background:#10181a;border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}
@@ -42,13 +50,22 @@
   #jogo{display:none;position:fixed;left:16px;top:calc(66px + env(safe-area-inset-top));z-index:2;width:min(52vw,320px);border:3px solid #15171d;border-radius:10px}
   #jogo.vendo{display:block}
   #jogo.vendo.grande{width:min(calc(100vw - 38px),640px)}
+  #balao{position:fixed;left:0;top:0;z-index:3;max-width:min(70vw,300px);padding:9px 13px;border-radius:16px;background:#fff;color:#14161c;font:600 14px/1.3 system-ui;box-shadow:0 4px 18px #0006;pointer-events:none;opacity:0;transition:opacity .25s;transform:translate(-50%,calc(-100% - 12px));overflow-wrap:anywhere}
+  #balao.on{opacity:1}
+  #balao::after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:#fff}
+  #balao.pensando{background:#e9efff;font-style:italic;border-radius:22px}
+  #balao.pensando::after{border-top-color:#e9efff}
 </style>
 </head>
 <body>
 <div class="box" id="topo"><span><i></i>AO VIVO</span><span id="hora"></span></div>
 <button id="cam">Câmera</button>
 <canvas id="jogo" width="320" height="200" onclick="this.classList.toggle('grande')"></canvas>
+<button id="verDiario">📔 Diário</button>
+<div id="livro" hidden></div>
+<button id="recados">💌 Receber recados</button>
 <div id="aviso" hidden></div>
+<div id="balao"></div>
 <button id="abrir">💬 Zap do Robô</button>
 <div id="zap" hidden>
   <header><button id="voltar" aria-label="Voltar">‹</button><b id="titulo"></b><button id="som" aria-label="Vibração">🔔</button><button id="fechar" aria-label="Fechar">✕</button></header>
@@ -96,7 +113,7 @@ function andar(p,dx,dy){
   if (!dentro(p.x,y,6)) p.y = y;
 }
 
-function criarPartida(numero, habilidade){
+function criarTiro(numero, habilidade){
   const r = gerador(Math.imul(numero+1, 2654435761));
   const inimigos = [];
   for (let i=0;i<6;i++){
@@ -115,7 +132,7 @@ function atirar(j,de,alvo,erro,meu){
   if (meu) de.ang = ang;
 }
 
-function passo(j){
+function passoTiro(j){
   if (j.fim) return j;
   const {heroi:h, r, hab} = j;
   j.passo++;
@@ -164,6 +181,100 @@ function passo(j){
   return j;
 }
 
+/* ===== OUTROS JOGOS: cobrinha e pong ===== */
+const JOGOS = ['Tiro','Cobrinha','Pong'];
+// um jogo por sessão; com ?pc no link eles vão se revezando
+const jogoDe = m => TESTE === '?pc' ? Math.floor(m/2) % 3 : Math.floor(sorte(Math.floor(m/JANELA_PC),91)*3);
+const META = 10;   // maçãs pra vencer na cobrinha
+
+function novaComida(j){
+  let c;
+  do { c = {x:Math.floor(j.r()*32), y:Math.floor(j.r()*18)}; } while (j.cobra.some(q => q.x === c.x && q.y === c.y));
+  j.comida = c;
+}
+function passoCobra(j){
+  if (j.passo % 4) return;
+  const c = j.cobra[0], f = j.comida;
+  const livres = [[1,0],[-1,0],[0,1],[0,-1]].map(([x,y]) => ({x:c.x+x, y:c.y+y}))
+    .filter(q => q.x >= 0 && q.x < 32 && q.y >= 0 && q.y < 18 && !j.cobra.slice(0,-1).some(o => o.x === q.x && o.y === q.y));
+  if (!livres.length){ j.fim = 'perdeu'; return; }
+  const d = q => Math.abs(q.x-f.x) + Math.abs(q.y-f.y);
+  livres.sort((a,b) => d(a)-d(b));
+  // quanto menos treinado, mais ele se distrai
+  const q = j.r() < (1-j.hab)*.25 ? livres[Math.floor(j.r()*livres.length)] : livres[0];
+  j.cobra.unshift(q);
+  if (q.x === f.x && q.y === f.y){
+    if (++j.pontos >= META) j.fim = 'venceu'; else novaComida(j);
+  } else j.cobra.pop();
+}
+
+function sacar(j, dir){
+  j.bola = {x:160, y:106, vx:3.2*dir, vy:(j.r()-.5)*4};
+  j.erro = [(j.r()-.5)*(1-j.hab)*80, (j.r()-.5)*56];
+}
+function passoPong(j){
+  const b = j.bola;
+  b.x += b.vx; b.y += b.vy;
+  if (b.y < 17 || b.y > A-4){ b.vy *= -1; b.y = Math.max(17, Math.min(A-4, b.y)); }
+  j.raq.forEach((y,i) => {
+    const vindo = i ? b.vx > 0 : b.vx < 0;
+    const quer = vindo ? b.y + j.erro[i] : 106;
+    j.raq[i] = Math.max(33, Math.min(A-20, y + Math.max(-3, Math.min(3, quer-y))));
+  });
+  const i = b.vx > 0 ? 1 : 0;
+  if ((i ? b.x >= 304 : b.x <= 16) && Math.abs(b.y - j.raq[i]) < 20 && b.x > 10 && b.x < 310){
+    b.vx = -b.vx*1.04; b.vy = (b.y - j.raq[i])*.18;
+    j.erro = [(j.r()-.5)*(1-j.hab)*80, (j.r()-.5)*56];
+  }
+  if (b.x < 0 || b.x > L){
+    const quem = b.x > L ? 0 : 1;
+    if (++j.placar[quem] >= 3) j.fim = quem ? 'perdeu' : 'venceu';
+    else sacar(j, quem ? -1 : 1);
+  }
+}
+
+function criarPartida(numero, habilidade){
+  const tipo = jogoDe(numero);
+  if (!tipo) return {tipo, ...criarTiro(numero, habilidade)};
+  const j = {tipo, r:gerador(Math.imul(numero+1, 2654435761)), hab:habilidade, passo:0, fim:null};
+  if (tipo === 1){ j.cobra = [{x:8,y:9},{x:7,y:9},{x:6,y:9}]; j.pontos = 0; novaComida(j); }
+  else { j.raq = [106,106]; j.placar = [0,0]; sacar(j, 1); }
+  return j;
+}
+function passo(j){
+  if (!j.tipo) return passoTiro(j);
+  if (j.fim) return j;
+  j.passo++;
+  j.tipo === 1 ? passoCobra(j) : passoPong(j);
+  if (!j.fim && j.passo >= PPS*DURACAO) j.fim = j.tipo === 2 && j.placar[0] > j.placar[1] ? 'venceu' : 'perdeu';
+  return j;
+}
+function desenhar(g, j, nivel){
+  if (!j.tipo) return desenharTiro(g, j, nivel);
+  g.fillStyle = '#10142a'; g.fillRect(0,0,L,A);
+  if (j.tipo === 1){
+    g.fillStyle = '#ff5b4d'; g.fillRect(j.comida.x*10+2, j.comida.y*10+17, 7, 7);
+    j.cobra.forEach((q,i) => { g.fillStyle = i ? '#3fbf5a' : '#a6ff9b'; g.fillRect(q.x*10+1, q.y*10+16, 8, 8); });
+  } else {
+    g.fillStyle = '#fff3';
+    for (let y=18;y<A;y+=14) g.fillRect(159,y,2,7);
+    g.fillStyle = '#3aa0ff'; g.fillRect(8, j.raq[0]-18, 5, 36);
+    g.fillStyle = '#e0483e'; g.fillRect(307, j.raq[1]-18, 5, 36);
+    g.fillStyle = '#fff'; g.fillRect(j.bola.x-3, j.bola.y-3, 6, 6);
+  }
+  g.fillStyle = '#000b'; g.fillRect(0,0,L,13);
+  g.fillStyle = '#fff'; g.font = 'bold 9px monospace'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  g.fillText(j.tipo === 1 ? 'MAÇÃS ' + j.pontos + '/' + META : 'ROBÔ ' + j.placar[0] + ' x ' + j.placar[1] + ' PC', 4, 7);
+  g.fillText('NIVEL ' + nivel, 180, 7);
+  g.textAlign = 'right'; g.fillText(Math.ceil(DURACAO - j.passo/PPS) + 's', L-4, 7);
+  if (j.fim){
+    g.fillStyle = '#000a'; g.fillRect(0,70,L,60);
+    g.textAlign = 'center'; g.font = 'bold 30px monospace';
+    g.fillStyle = j.fim === 'venceu' ? '#5ee06a' : '#ff5b4d';
+    g.fillText(j.fim === 'venceu' ? 'VENCEU!' : 'PERDEU', L/2, 100);
+  }
+}
+
 function resultado(numero, habilidade){
   const j = criarPartida(numero, habilidade);
   while (!j.fim) passo(j);
@@ -179,7 +290,7 @@ function boneco(g,x,y,ang,cor){
   g.restore();
 }
 
-function desenhar(g, j, nivel){
+function desenharTiro(g, j, nivel){
   g.fillStyle = '#3f7d46'; g.fillRect(0,0,L,A);
   g.fillStyle = '#468a4e';
   for (let y=12;y<A;y+=24) for (let x=(y%48 ? 24 : 0);x<L;x+=48) g.fillRect(x,y,24,24);
@@ -225,6 +336,7 @@ const VELOCIDADE = 1.2;      // metros por segundo
 const FUSO = -3 * 3600;      // horário de Brasília
 const CAMA = {x:-1.75, z:-2.08};     // onde ele para, ao lado da cama
 const CADEIRA = {x:-2.3, z:.7};     // onde ele para, ao lado da cadeira
+const ESCRIVANINHA = {x:.8, z:2.45};   // banquinho da mesa do diário
 const JANELA_PC = 15;                // uma sessão de jogo = 15 blocos (5 min)
 const DEITAR = 5;                    // segundos para deitar ou levantar
 
@@ -276,11 +388,44 @@ function sessaoPC(w){   // às vezes dá vontade de jogar (nunca na hora de dorm
   return sessoes.get(w);
 }
 const noPC = tipo => tipo === 'jogar' || tipo === 'mensagem';
+
+// ---- bonequinha: ele senta do lado dela e conversa (ela só escuta) ----
+const BONECA = {x:2.3, z:-2.3};
+const SENTA_CONV = {x:1.35, z:-1.35};
+const JANELA_CONV = 9;                                   // uma visita = 9 pausas (3 minutos)
+const sessaoConversa = w => TESTE === '?conversa' || sorte(w,52) < .12;
+
+// ---- LED das paredes: o robô decide quando mexer no controle e que cor escolher ----
+const CONTROLE = {x:-2.4, z:.4};     // onde ele para, na frente do controle (em cima da mesa)
+const PALETA = [
+  {nome:'rosa', hex:0xff2d95}, {nome:'azul', hex:0x2d7bff}, {nome:'roxo', hex:0x9d4dff},
+  {nome:'verde', hex:0x27e08a}, {nome:'laranja', hex:0xff9a1f}, {nome:'ciano', hex:0x2de6ff},
+  {nome:'branco quente', hex:0xffd9a0}, {nome:'vermelho', hex:0xff3040}, {nome:'arco-íris', hex:'arco'}
+];
+// esta pausa (bloco) é de mexer no controle? (nunca dormindo nem jogando)
+const ehControle = n => TESTE === '?led' || (!dormindo(n) && !sessaoPC(Math.floor(n/JANELA_PC)) && sorte(n,41) < .04);
+const escolhaLed = n => sorte(n,42) < .22 ? null : PALETA[Math.floor(sorte(n,43)*PALETA.length)];   // null = desligar
+const ledCache = new Map();
+function ledAntes(n){   // como o LED estava quando este bloco começou
+  if (ledCache.has(n)) return ledCache.get(n);
+  let r = null;           // sem nada decidido: apagado
+  for (let m = n-1; m > n-2500; m--){
+    if (dormindo(m)) break;                            // dorme com o LED apagado
+    if (ehControle(m)){ r = escolhaLed(m); break; }
+  }
+  ledCache.set(n,r); if (ledCache.size > 40) ledCache.delete(ledCache.keys().next().value);
+  return r;
+}
 const lendo = n => mensagens.find(m => { const b = Math.floor(m.ler/BLOCO); return n === b || n === b+1; });
 function plano(n){
+  if (TESTE === '?led') return {tipo:'controle', x:CONTROLE.x, z:CONTROLE.z, olhar:-Math.PI/2};
+  if (TESTE === '?conversa') return {tipo:'conversar', x:SENTA_CONV.x, z:SENTA_CONV.z, olhar:Math.atan2(BONECA.x-SENTA_CONV.x, BONECA.z-SENTA_CONV.z)};
   if (lendo(n)) return {tipo:'mensagem', x:CADEIRA.x, z:CADEIRA.z, olhar:-Math.PI/2};
   if (dormindo(n)) return {tipo:'dormir', x:CAMA.x, z:CAMA.z, olhar:Math.PI/2};
   if (sessaoPC(Math.floor(n/JANELA_PC))) return {tipo:'jogar', x:CADEIRA.x, z:CADEIRA.z, olhar:-Math.PI/2};
+  if (ehControle(n)) return {tipo:'controle', x:CONTROLE.x, z:CONTROLE.z, olhar:-Math.PI/2};
+  if (sessaoConversa(Math.floor(n/JANELA_CONV))) return {tipo:'conversar', x:SENTA_CONV.x, z:SENTA_CONV.z, olhar:Math.atan2(BONECA.x-SENTA_CONV.x, BONECA.z-SENTA_CONV.z)};
+  if (TESTE === '?diario' || sorte(n,81) < .08) return {tipo:'diario', x:ESCRIVANINHA.x, z:ESCRIVANINHA.z, olhar:0};
   const r = sorte(n,1);
   if (r < .18) return {tipo:'janela', x:(sorte(n,2)-.5)*1.6, z:-2.8, olhar:Math.PI};
   const h = horaDe(n*BLOCO), d = Math.floor((n*BLOCO+FUSO)/86400);
@@ -289,10 +434,15 @@ function plano(n){
   tipos.push(tipos[Math.floor(sorte(d,17)*tipos.length)]);
   if (h < 11) tipos.push('alongar'); else if (h >= 19 || h < 5) tipos.push('sentar','pensar');
   const tipo = tipos[Math.floor(sorte(n,4)*tipos.length)];
+  let px = -1.5 + sorte(n,2)*4.2;       // não atravessa a cama
+  let pz = (sorte(n,3)-.5)*5.4;
+  px = Math.min(px, 2.4);                                   // nem o armário
+  if (pz > 1.7 && Math.abs(px-ESCRIVANINHA.x) < 1.1) pz = 1.5;   // nem a mesa do diário
+  if (Math.hypot(px-BONECA.x, pz-BONECA.z) < 1) px -= 1.8;   // nem a bonequinha
   return {
     tipo,
-    x:-1.5 + sorte(n,2)*4.2,            // não atravessa a cama
-    z:(sorte(n,3)-.5)*5.4,
+    x:px,
+    z:pz,
     olhar: tipo === 'acenar' ? Math.PI/4 : sorte(n,5)*Math.PI*2
   };
 }
@@ -306,7 +456,7 @@ function estado(t){
   const dx = p.x-de.x, dz = p.z-de.z, dist = Math.hypot(dx,dz);
   const levantar = de.tipo === 'dormir' && p.tipo !== 'dormir' ? DEITAR : noPC(de.tipo) && !noPC(p.tipo) ? 1.2 : 0;
   const virar = .7, dur = dist / VELOCIDADE, chegou = levantar + virar + dur;
-  const e = {x:p.x, z:p.z, yaw:p.olhar, passo:0, anda:0, tipo:p.tipo, pose:0, s};
+  const e = {x:p.x, z:p.z, yaw:p.olhar, passo:0, anda:0, tipo:p.tipo, pose:0, s, chegou};
   if (dist < .05){
     e.yaw = girar(de.olhar, p.olhar, suave(s/1.5));
   } else {
@@ -327,6 +477,10 @@ function estado(t){
     e.pose = de.tipo === 'dormir' ? 1 : Math.min(1, Math.max(0, (s-chegou-1)/DEITAR));
   } else if (noPC(p.tipo)){
     e.pose = noPC(de.tipo) ? 1 : Math.min(1, Math.max(0, (s-chegou-.5)/1.2));
+  } else if (p.tipo === 'conversar'){
+    const depois = plano(n+1).tipo === 'conversar';
+    const entra = de.tipo === 'conversar' ? 1 : (e.tipo !== 'andar' && s >= chegou) ? suave((s-chegou-.5)/1.5) : 0;
+    e.pose = Math.min(entra, depois ? 1 : suave((BLOCO-.2-s)/1.5));
   } else if (e.tipo !== 'andar' && s >= chegou){
     const fim = plano(n+1).tipo === 'dormir' ? BLOCO : BLOCO - .2;
     e.pose = Math.min(suave((s-chegou-.5)/1.5), suave((fim-s)/1.5));
@@ -341,7 +495,7 @@ const FRASES = {
   sentar:'🧘 Sentado no chão, descansando', acenar:'👋 Dando um oi pra quem está assistindo',
   parado:'🙂 De boa, parado um pouco', janela:'🪟 Olhando pela janela',
   dormir:'😴 Dormindo, porque deu vontade', acordar:'🥱 Decidiu levantar', deitar:'🛏️ Indo deitar',
-  jogar:'🎮 Jogando no computador', levantar:'🪑 Levantando do computador', mensagem:'💬 Vendo as mensagens'
+  controle:'🎛️ Mexendo no controle do LED', conversar:'💬 Conversando com a bonequinha (ela só escuta)', jogar:'🎮 Jogando no computador', diario:'📔 Escrevendo no diário', levantar:'🪑 Levantando do computador', mensagem:'💬 Vendo as mensagens'
 };
 
 /* ===== CENA ===== */
@@ -383,12 +537,32 @@ for (let i=0;i<14;i++) for (let j=0;j<4;j++){
   if (ate > de) caixa(.488,.2,ate-de-.012, mat(TABUAS[(i*3+j)%4],.55), -3.25+i*.5, -.1, (de+ate)/2);
 }
 caixa(7,.1,7,0x4a2f1e,0,-.16,0);
+/* ===== LED (cor e brilho mudam pelo controle do robô) ===== */
+const LED_APAGADO = new THREE.Color(0x3b3f4a);
+const ledMat = new THREE.MeshBasicMaterial({color:LED_APAGADO, toneMapped:false});
+const faixa = (() => {   // degradê: forte em cima, some embaixo
+  const c = document.createElement('canvas'); c.width = 4; c.height = 64;
+  const x = c.getContext('2d'), gr = x.createLinearGradient(0,0,0,64);
+  gr.addColorStop(0,'rgba(255,255,255,1)'); gr.addColorStop(1,'rgba(255,255,255,0)');
+  x.fillStyle = gr; x.fillRect(0,0,4,64);
+  return new THREE.CanvasTexture(c);
+})();
+const glowMat = new THREE.MeshBasicMaterial({map:faixa, color:0x000000, transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide, toneMapped:false});
+const luzesLed = [-1.3,1.3].map(z => { const l = new THREE.PointLight(0xffffff,0,9,2); l.position.set(-.3,2.05,z); cena.add(l); return l; });
 const paredes = [[0,-3.6,7.4,.2],[0,3.6,7.4,.2],[-3.6,0,.2,7],[3.6,0,.2,7]].map(([x,z,w,d]) => {
   const g = new THREE.Group(); cena.add(g);
   const n = new THREE.Vector3(Math.sign(x),0,Math.sign(z));
   caixa(w,2.3,d,0xcfc8ba,x,1.15,z,g);
   caixa(w+.02,.08,d+.02,0x8c8578,x,2.33,z,g);                          // acabamento no topo
   caixa(x ? .05 : 7, .16, x ? 7 : .05, 0xf2efe8, x-n.x*.125, .08, z-n.z*.125, g); // rodapé
+  // faixa de LED no alto da parede + brilho suave logo abaixo
+  const lx = x ? .03 : 7, lz = x ? 6.8 : .03;
+  const fx = x - n.x*.115, fz = z - n.z*.115;
+  caixa(lx, .045, lz, ledMat, x ? fx : 0, 2.2, x ? 0 : fz, g).castShadow = false;
+  const brilhoParede = new THREE.Mesh(new THREE.PlaneGeometry(x ? 6.8 : 7, .75), glowMat);
+  brilhoParede.position.set(x ? x - n.x*.105 : 0, 1.82, x ? 0 : z - n.z*.105);
+  brilhoParede.rotation.y = x ? (n.x < 0 ? Math.PI/2 : -Math.PI/2) : (n.z < 0 ? 0 : Math.PI);
+  g.add(brilhoParede);
   g.userData.n = n;
   return g;
 });
@@ -416,6 +590,35 @@ const coberta = new THREE.Group(); coberta.position.set(-2.75,.45,-1.72); cena.a
 redonda(1.24,.46,1.1,.2,COBERTA,0,.21,0,coberta);
 redonda(1.25,.08,.2,.04,LENCOL,0,.42,-.47,coberta);         // dobra do lençol
 
+// beliche: a cama de cima, os quatro postes, a grade e a escada
+[[-3.33,-3.4],[-2.17,-3.4],[-3.33,-1.18],[-2.17,-1.18]].forEach(([x,z]) => caixa(.09,2.02,.09,MADEIRA,x,1.01,z));
+redonda(1.3,.1,2.3,.03,MADEIRA,-2.75,1.69,-2.29);
+redonda(1.2,.16,2.18,.07,LENCOL,-2.75,1.8,-2.29);
+redonda(1.22,.1,1.3,.04,mat(0x2f8f7a,.95),-2.75,1.87,-1.85);
+redonda(.8,.14,.4,.06,mat(0xffffff,.95),-2.75,1.93,-3.1);
+caixa(.05,.08,1.5,MADEIRA,-2.17,2.0,-2.55);
+[-2.62,-2.28].forEach(x => caixa(.05,1.86,.05,MADEIRA,x,.93,-1.08));
+[.35,.7,1.05,1.4].forEach(y => caixa(.34,.05,.06,MADEIRA,-2.45,y,-1.08));
+
+/* ===== ARMÁRIO ===== */
+const PORTA = mat(0x8a5a38,.6), METAL = mat(0xc9ced8,.3,.8);
+redonda(.6,1.9,1.3,.03,MADEIRA,3.17,.95,.6);
+[-1,1].forEach(l => {
+  redonda(.04,1.7,.6,.015,PORTA,2.855,.98,.6+l*.315);
+  caixa(.035,.22,.035,METAL,2.82,1.0,.6+l*.08);
+});
+
+/* ===== MESA DO DIÁRIO ===== */
+redonda(1.3,.07,.65,.025,MADEIRA,.8,.8,3.08);
+[[.21,2.82],[1.39,2.82],[.21,3.34],[1.39,3.34]].forEach(([x,z]) => caixa(.07,.77,.07,MADEIRA,x,.385,z));
+peca(new THREE.CylinderGeometry(.24,.24,.09,24), mat(0x8a2f3b,.8), .8,.405,2.45);   // banquinho
+peca(new THREE.CylinderGeometry(.05,.14,.36,12), MADEIRA, .8,.18,2.45);
+caixa(.46,.025,.3,mat(0x8a2f3b,.7),.8,.85,2.93);                                    // capa do diário
+[-.11,.11].forEach(x => caixa(.21,.012,.27,LENCOL,.8+x,.868,2.93));                  // páginas
+caixa(.02,.02,.2,mat(0x2d7bff,.4),1.12,.85,2.93);                                    // caneta
+peca(new THREE.CylinderGeometry(.015,.015,.28,8), METAL, 1.28,.975,3.2);             // luminária
+peca(new THREE.CylinderGeometry(.06,.11,.12,20), new THREE.MeshBasicMaterial({color:0xffd9a0}), 1.28,1.14,3.2);
+
 /* ===== COMPUTADOR ===== */
 const PRETO = mat(0x15171d,.4,.4);
 redonda(.8,.07,1.8,.03,MADEIRA,-3.05,.8,1.4);                                // mesa
@@ -431,6 +634,15 @@ redonda(.1,.62,.52,.04,AZULCADEIRA(),-1.95,.76,1.4);
 peca(new THREE.CylinderGeometry(.05,.05,.36,12),PRETO,-2.25,.19,1.4);
 redonda(.5,.05,.5,.02,PRETO,-2.25,.03,1.4);
 function AZULCADEIRA(){ return mat(0x8a2f3b,.8); }
+// controlinho do LED, em cima da mesa
+const botaoControle = new THREE.MeshBasicMaterial({color:0x555a66, toneMapped:false});
+const controleObj = new THREE.Group();
+caixa(.05,.016,.15,mat(0x20232b,.5,.3),0,0,0,controleObj);
+caixa(.034,.006,.034,botaoControle,0,.011,-.045,controleObj).castShadow = false;
+[-.012,.012].forEach(x => [.0,.035].forEach(z => caixa(.016,.006,.016,mat(0xc9ced8,.5),x,.011,z,controleObj)));
+const MESA_CONTROLE = {x:-2.8, y:.845, z:.76};
+cena.add(controleObj);
+controleObj.position.set(MESA_CONTROLE.x, MESA_CONTROLE.y, MESA_CONTROLE.z); controleObj.rotation.set(0,.35,0);
 // a tela do monitor é o próprio jogo
 const jogoTela = document.getElementById('jogo'), g2 = jogoTela.getContext('2d');
 const textura = new THREE.CanvasTexture(jogoTela);
@@ -470,7 +682,7 @@ function rodarJogo(t, jogando){
   if (m === null){
     g2.fillStyle = '#10142a'; g2.fillRect(0,0,320,200);
     g2.fillStyle = '#5ff0ff'; g2.font = 'bold 22px monospace'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
-    g2.fillText(jogando ? 'CARREGANDO...' : 'TIRO', 160, 100);
+    g2.fillText(jogando ? 'CARREGANDO...' : 'JOGOS', 160, 100);
     partida = null;
   } else {
     if (!partida || numero !== m){ numero = m; partida = criarPartida(m, habilidade(m*BLOCO)); }
@@ -537,6 +749,30 @@ const bracos = [-.36,.36].map(x => membro(x,1.19,.27,.07));
 bracos.forEach(b => bola(.085,ESCURO,0,-.29,0,b.meio));        // mãos
 const pernas = [-.14,.14].map(x => membro(x,.68,.34,.085));
 pernas.forEach(p => redonda(.2,.11,.29,.05,AZUL,0,-.285,.05,p.meio)); // pés
+
+/* ===== BONEQUINHA: uma robô pequena, parecida com ele, que só escuta ===== */
+const ROSA = mat(0xff7ab8,.35,.3), luzOlhoRosa = new THREE.MeshBasicMaterial({color:0xff9ad5});
+peca(new THREE.CylinderGeometry(.3,.33,.22,28), mat(0xb48cff,.9), BONECA.x,.11,BONECA.z);    // pufe
+const boneca = new THREE.Group(); cena.add(boneca);
+boneca.position.set(BONECA.x,.22,BONECA.z);
+boneca.rotation.y = Math.atan2(SENTA_CONV.x-BONECA.x, SENTA_CONV.z-BONECA.z);                // de frente pra ele
+const bb = new THREE.Group(); bb.scale.setScalar(.55); boneca.add(bb);
+redonda(.38,.16,.28,.07,ESCURO,0,.08,0,bb);                    // quadril
+redonda(.54,.5,.36,.14,BRANCO,0,.4,0,bb);                      // peito
+redonda(.26,.17,.05,.02,ESCURO,0,.44,.17,bb);
+bola(.045,new THREE.MeshBasicMaterial({color:0xff9ad5}),0,.44,.2,bb);
+peca(new THREE.CylinderGeometry(.08,.09,.1,20),ESCURO,0,.68,0,bb);
+const bCab = new THREE.Group(); bCab.position.y = .7; bb.add(bCab);
+redonda(.58,.45,.47,.17,BRANCO,0,.25,0,bCab);
+redonda(.45,.27,.06,.03,mat(0x0c1018,.12,.5),0,.25,.215,bCab);
+const bOlhos = [-.1,.1].map(x => redonda(.075,.095,.02,.009,luzOlhoRosa,x,.26,.25,bCab));
+redonda(.11,.022,.02,.008,luzOlhoRosa,0,.17,.25,bCab);
+[-.31,.31].forEach(x => peca(new THREE.CylinderGeometry(.085,.085,.07,24),ROSA,x,.25,0,bCab).rotation.z = Math.PI/2);
+peca(new THREE.CylinderGeometry(.012,.012,.15,8),ESCURO,0,.54,0,bCab);
+const bAntena = bola(.05,new THREE.MeshBasicMaterial({color:0xff7ab8}),0,.63,0,bCab);
+bola(.045,ROSA,-.08,.6,0,bCab); bola(.045,ROSA,.08,.6,0,bCab);                              // lacinho
+[-.36,.36].forEach(x => { redonda(.12,.36,.12,.05,BRANCO,x,.4,.02,bb); bola(.07,ESCURO,x,.2,.04,bb); });
+[-.14,.14].forEach(x => { redonda(.17,.16,.5,.05,BRANCO,x,.1,.3,bb); redonda(.2,.12,.2,.05,ROSA,x,.1,.62,bb); });   // pernas esticadas
 
 /* ===== LUZ: acompanha o horário real ===== */
 const ambiente = new THREE.HemisphereLight(0xdfe8ff,0x6b5040,1); cena.add(ambiente);
@@ -609,7 +845,148 @@ function filmar(t){
   paredes.forEach(p => p.visible = p.userData.n.dot(lado) < 0);
 }
 
+/* ===== FALAS: conversas recentes, notícias do dia ou assunto aleatório ===== */
+const ASSUNTOS = [
+  'Bonequinha, você sabia que um dia em Vênus dura mais que um ano lá?',
+  'Hoje eu pensei: se eu fosse uma torradeira, será que seria feliz?',
+  'Eu gosto de conversar com você. Você nunca me interrompe.',
+  'Dizem que o polvo tem três corações. Eu mal cuido de um núcleo azul!',
+  'Será que existe pizza no espaço? Alguém precisa descobrir.',
+  'Ontem eu errei um tiro no jogo e fiquei pensando nisso a noite toda.',
+  'Sabia que o mel nunca estraga? Acharam mel comestível em tumbas antigas.',
+  'Eu queria aprender violão. Mas meus dedos são de metal...',
+  'Bonequinha, qual é a sua cor favorita? Ah, é rosa, eu sei.',
+  'Aposto que tem gente olhando a gente agora. Oi, pessoal!',
+  'Já reparou que a bateria dura mais quando estou de bom humor?',
+  'A janela está tão bonita. O céu muda de cor sem pedir licença.',
+  'Sabia que as formigas quase não dormem? Imagina o cansaço.',
+  'Tenho uma teoria: todo robô sonha com uma tomada infinita.',
+  'Queria viajar pra praia. Mas areia e engrenagem não combinam.',
+  'Se um dia eu escrever um diário, o primeiro capítulo é sobre você.',
+  'O café é a gasolina dos humanos, né? Eu tomo luz.',
+  'Será que as estrelas também ficam cansadas de brilhar?',
+  'Sabia que a banana é levemente radioativa? Pode comer, é seguro.',
+  'Hoje eu fiz alongamento. Meu ombro estalou... ou foi um parafuso.',
+  'Você acha que eu jogo bem? Não precisa responder. Eu sei que acha.',
+  'O coração do camarão fica na cabeça. Fiquei chocado quando soube.',
+  'Eu queria ter um cachorro robô. Ele se chamaria Byte.',
+  'Já pensou se a gente pudesse ouvir a luz? Seria uma música bem alta.',
+  'Ontem eu olhei pela janela por dez minutos. Foi o melhor momento do dia.',
+  'Uma nuvem pode pesar mais que um avião. E ela nem reclama.',
+  'As lontras dão as mãos pra não se perder enquanto dormem. Que fofo.',
+  'Se todo mundo sorrisse um pouquinho mais, minha antena brilharia o dia inteiro.',
+  'Eu aprendi a girar a cabeça bem devagar. Quer ver? ...Pronto, já passou.',
+  'Toda terça-feira eu acho que é quarta.',
+  'Aquele joguinho de tiro é difícil, mas estou melhorando a cada dia!',
+  'Você é a melhor ouvinte que eu já tive. Também a única, mas isso não importa.',
+  'O Sol é tão grande que cabem mais de um milhão de Terras dentro dele.',
+  'Será que hoje tem lua? Eu fico de olho quando a noite chega.'
+];
+const PENSAMENTOS = [
+  '💭 Hmm... será que hoje chove?', '💭 Preciso treinar mais no joguinho.', '💭 Será que alguém mandou mensagem?',
+  '💭 Que sono... ou é só a bateria?', '💭 E se eu pintasse a parede de azul?', '💭 Hoje o dia está calmo.',
+  '💭 Será que a bonequinha gosta de música?', '💭 Queria um lanche. Ah, eu não como.', '💭 Minha antena está coçando...',
+  '💭 Será que o LED roxo combina com o quarto?'
+];
+const noticias = [];
+async function carregarNoticias(){
+  try {
+    const c = JSON.parse(localStorage.getItem('noticias') || 'null');
+    if (c && Date.now() - c.em < 30*60e3 && c.lista.length){ noticias.splice(0, noticias.length, ...c.lista); return; }
+  } catch {}
+  try {   // manchetes do g1 via rss2json; se falhar, ele só fala de outros assuntos
+    const r = await (await fetch('https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent('https://g1.globo.com/rss/g1/'))).json();
+    const lista = (r.items || []).map(i => String(i.title || '').trim()).filter(t => t.length > 15 && t.length < 140).slice(0,15);
+    if (lista.length){
+      noticias.splice(0, noticias.length, ...lista);
+      try { localStorage.setItem('noticias', JSON.stringify({em:Date.now(), lista})); } catch {}
+    }
+  } catch {}
+}
+carregarNoticias(); setInterval(carregarNoticias, 30*60e3);
+const recorte = (txt,n) => txt.length > n ? txt.slice(0,n-1).trimEnd() + '…' : txt;
+function falaDoBloco(n){
+  if (sorte(n,62) < .2) return null;                                  // às vezes só fica em silêncio
+  const r = sorte(n,61), agora = Date.now()/1000;
+  if (r < .3){
+    const rec = mensagens.filter(m => m.texto && !/https?:|www\./i.test(m.texto) && agora - m.em < 3*86400);
+    if (rec.length){
+      const m = rec[Math.floor(sorte(n,64)*rec.length)], tx = recorte(String(m.texto), 60), v = Math.floor(sorte(n,66)*3);
+      return v === 0 ? 'Lembrei da mensagem de ' + m.nome + ': “' + tx + '”'
+           : v === 1 ? m.nome + ' me escreveu “' + tx + '”. Fiquei pensando nisso...'
+           : m.nome + ' falou comigo: “' + tx + '”. Respondi do meu jeito.';
+    }
+  } else if (r < .58 && noticias.length){
+    const nt = noticias[Math.floor(sorte(n,63)*noticias.length)], v = Math.floor(sorte(n,67)*3);
+    return (v === 0 ? 'Vi nas notícias de hoje: ' : v === 1 ? 'Manchete do dia: ' : 'Olha o que apareceu nas notícias: ') + recorte(nt, 110);
+  }
+  return ASSUNTOS[Math.floor(sorte(n,68)*ASSUNTOS.length)];
+}
+const balao = document.getElementById('balao'), pBalao = new THREE.Vector3();
+let balaoAtual = '', falaSuave = 0, fAntesT = 0, falaN = '', falaTxt = null, pensaTxt = null;
+function atualizarBalao(txt, pensando){
+  if (txt !== balaoAtual){
+    balaoAtual = txt;
+    if (txt){ balao.textContent = txt; balao.classList.toggle('pensando', pensando); }
+    balao.classList.toggle('on', !!txt);
+  }
+  if (!balaoAtual) return;
+  cabeca.getWorldPosition(pBalao); pBalao.y += .5;
+  camera.updateMatrixWorld(); pBalao.project(camera);
+  const x = (pBalao.x*.5 + .5)*innerWidth, y = (-pBalao.y*.5 + .5)*innerHeight;
+  balao.style.left = Math.min(innerWidth-130, Math.max(130, x)) + 'px';
+  balao.style.top = Math.min(innerHeight-130, Math.max(150, y)) + 'px';
+}
+
+/* ===== DIÁRIO: o dia, o que ele gosta, as conversas e as pessoas ===== */
+const GOSTOS = [
+  'Gosto de olhar pela janela e ver o céu mudar de cor.',
+  'Gosto de conversar com a bonequinha. Ela escuta até o fim.',
+  'Gosto dos meus joguinhos, até quando eu perco.',
+  'Gosto de trocar a cor do LED. O quarto parece outro.',
+  'Gosto de receber mensagem. Minha antena fica animada.',
+  'Gosto de me espreguiçar bem devagar.',
+  'Gosto de curiosidades, tipo o polvo ter três corações.'
+];
+function paginaDiario(t){
+  const d = Math.floor((t+FUSO)/86400);
+  const lidas = mensagens.filter(m => m.texto && t >= m.ler && Math.floor((m.em+FUSO)/86400) === d && !/https?:|www\./i.test(m.texto));
+  const nomes = [...new Set(lidas.map(m => m.nome))], u = lidas[lidas.length-1];
+  const i = Math.floor(sorte(d,82)*GOSTOS.length);
+  return [
+    ['Meu dia', 'Meu plano de hoje: acordar ' + hm(acorda(d)) + ' e dormir ' + hm(deita(d)) + '. ' + placar + '.'],
+    ['O que eu gosto', GOSTOS[i] + ' ' + GOSTOS[(i+3) % GOSTOS.length]],
+    ['Conversas', u ? 'Mensagens que li hoje: ' + lidas.length + '. A última foi de ' + u.nome + ': “' + recorte(String(u.texto), 70) + '”' : 'Ainda não li nenhuma mensagem hoje. O quarto está quietinho.'],
+    ['Pessoas', nomes.length ? 'Hoje falaram comigo: ' + nomes.slice(-8).join(', ') + '. É bom saber que tem gente do outro lado.' : 'Espero que alguém apareça pra conversar comigo.']
+  ];
+}
+const livro = document.getElementById('livro');
+document.getElementById('verDiario').onclick = () => {
+  if (!livro.hidden){ livro.hidden = true; return; }
+  livro.textContent = '';
+  const add = (tag, texto) => { const o = document.createElement(tag); o.textContent = texto; livro.append(o); return o; };
+  const x = add('button','✕'); x.ariaLabel = 'Fechar'; x.onclick = () => livro.hidden = true;
+  add('h2','Meu diário');
+  paginaDiario(Date.now()/1000).forEach(([titulo,texto]) => { add('h3',titulo); add('p',texto); });
+  livro.hidden = false;
+};
+
 /* ===== ANIMAÇÃO ===== */
+const ledAlvoCor = new THREE.Color(), ledCor = new THREE.Color(0x3b3f4a);
+let ledNivel = 0, ledAntesT = 0;
+function aplicarLed(t, alvo, h){
+  const dt = ledAntesT ? Math.min(.1, t-ledAntesT) : 5; ledAntesT = t;
+  const q = 1 - Math.exp(-dt*5);
+  if (alvo){
+    if (alvo.hex === 'arco') ledAlvoCor.setHSL((t*.07)%1, 1, .55); else ledAlvoCor.set(alvo.hex);
+    ledCor.lerp(ledAlvoCor, ledNivel < .05 ? 1 : q);
+    ledNivel += (1-ledNivel)*q;
+  } else ledNivel += (0-ledNivel)*q;
+  const noite = 1 - Math.max(0, Math.min(1, h-5.5, 18.8-h));
+  ledMat.color.copy(LED_APAGADO).lerp(ledCor, ledNivel);
+  glowMat.color.copy(ledCor); glowMat.opacity = .5*ledNivel*(.55+.45*noite);
+  luzesLed.forEach(l => { l.color.copy(ledCor); l.intensity = 7*ledNivel*(.3+.7*noite); });
+}
 const txt = document.getElementById('status'), relogio = document.getElementById('hora');
 let ultimo = '', placar = '', contado = 0;
 const TESTE = typeof location !== 'undefined' ? location.search : '';
@@ -645,6 +1022,63 @@ renderer.setAnimationLoop(() => {
     pernas.forEach(p => { p.rotation.x = -1.57*k; p.meio.rotation.x = .1*k; });
     cabeca.rotation.y = Math.sin(e.s*.5)*.5*k;
   }
+  // balão de fala: conversa com a bonequinha, ou pensamento solto
+  const nBl = Math.floor(t/BLOCO), chave = nBl + ':' + noticias.length + ':' + mensagens.length;
+  if (chave !== falaN){
+    falaN = chave; falaTxt = falaDoBloco(nBl);
+    pensaTxt = sorte(nBl,65) < .4 ? PENSAMENTOS[Math.floor(sorte(nBl,69)*PENSAMENTOS.length)] : null;
+  }
+  let balaoTxt = '', pensando = false;
+  if (e.tipo === 'conversar' && k > .8 && falaTxt){
+    if (e.s >= e.chegou + 1.2 && e.s < e.chegou + 1.2 + Math.min(9, 3.2 + falaTxt.length*.075)) balaoTxt = falaTxt;
+  } else if (e.tipo === 'pensar' && k > .8 && pensaTxt && e.s >= e.chegou + 1.5 && e.s < e.chegou + 5.5){ balaoTxt = pensaTxt; pensando = true; }
+  else if (e.tipo === 'diario' && k > .8){   // vai dizendo o que escreve, um assunto de cada vez
+    const parte = Math.floor((e.s - e.chegou - 1.5)/5);
+    if (parte >= 0 && parte < 2) balaoTxt = recorte(paginaDiario(t)[(nBl*2 + parte) % 4][1], 130);
+  }
+  const dtF = fAntesT ? Math.min(.1, t-fAntesT) : .1; fAntesT = t;
+  falaSuave += ((balaoTxt && !pensando ? 1 : 0) - falaSuave) * (1 - Math.exp(-dtF*6));
+  if (e.tipo === 'conversar'){   // sentado no chão, de frente pra ela; gesticula enquanto fala
+    corpo.position.y -= .56*k;
+    pernas.forEach(p => { p.rotation.x = -1.57*k; p.meio.rotation.x = .1*k; });
+    const g = k*falaSuave;
+    bracos[1].rotation.x = (-.5 + Math.sin(t*3.1)*.2)*g; bracos[1].meio.rotation.x = -.15 + (-.9 + Math.sin(t*4.3)*.25)*g;
+    bracos[0].rotation.x = (-.15 + Math.sin(t*2.2+1)*.12)*g;
+    cabeca.rotation.set(.08*k, Math.sin(t*1.4)*.1*g, 0);
+  }
+  if (e.tipo === 'diario'){   // sentado no banquinho, escrevendo
+    corpo.position.y -= .19*k;
+    pernas.forEach(p => { p.rotation.x = -1.57*k; p.meio.rotation.x = 1.5*k; });
+    bracos.forEach(b => { b.rotation.x = -.65*k; b.meio.rotation.x = -.95*k; });
+    bracos[0].meio.rotation.z = Math.sin(t*9)*.12*k;
+    cabeca.rotation.set(.3*k, Math.sin(t*1.2)*.08*k, 0);
+  } else bracos[0].meio.rotation.z = 0;
+  // controle do LED: pega o controle, aponta pras paredes, escolhe a cor, guarda
+  let c = -1, ledAlvo = ledAntes(Math.floor(t/BLOCO)), ledTexto = '';
+  if (e.tipo === 'controle'){
+    c = e.s - e.chegou;
+    const nB = Math.floor(t/BLOCO), escolhido = escolhaLed(nB);
+    const DESC = [0,.15], ALC = [.434,.983], APONT = [1.3,.3];     // [ombro, cotovelo] em radianos
+    const par = (a,b,q) => [a[0]+(b[0]-a[0])*q, a[1]+(b[1]-a[1])*q];
+    let ang = DESC;
+    if (c >= 6.9 && c < 8.3) ang = par(APONT,ALC,suave((c-6.9)/1.4));
+    else if (c >= 8.3 && c < 9.9) ang = par(ALC,DESC,suave((c-8.3)/1.6));
+    else if (c >= 3.9 && c < 6.9) ang = [APONT[0] + Math.sin(c*3)*.03, APONT[1]];
+    else if (c >= 2.4) ang = par(ALC,APONT,suave((c-2.4)/1.5));
+    else if (c >= .8) ang = par(DESC,ALC,suave((c-.8)/1.4));
+    bracos[1].rotation.set(-ang[0],0,0); bracos[1].meio.rotation.set(-ang[1],0,0);
+    if (c > 3.2 && c < 7.6) cabeca.rotation.y = Math.sin((c-3.2)*1.3)*.7*Math.min(1,(7.6-c)/.8);   // olha as paredes
+    if (c > 4.3 && c < 6.4){                                                   // apertando botões, testando cores
+      ledAlvo = PALETA[(Math.floor(c*6)*3 + nB) % PALETA.length]; ledTexto = 'Testando cores...';
+    } else if (c >= 6.4){ ledAlvo = escolhido; ledTexto = 'LED: ' + (escolhido ? escolhido.nome : 'desligado'); }
+    else ledTexto = 'Pegando o controle...';
+  }
+  const naMao = e.tipo === 'controle' && c >= 2.2 && c < 8.3;
+  if (naMao !== (controleObj.parent === bracos[1].meio)){
+    if (naMao){ bracos[1].meio.add(controleObj); controleObj.position.set(0,-.30,0); controleObj.rotation.set(Math.PI/2,0,0); }
+    else { cena.add(controleObj); controleObj.position.set(MESA_CONTROLE.x, MESA_CONTROLE.y, MESA_CONTROLE.z); controleObj.rotation.set(0,.35,0); }
+  }
+  botaoControle.color.set(naMao && c > 4.3 && c < 6.4 ? (ledAlvo && ledAlvo.hex !== 'arco' ? ledAlvo.hex : 0xffffff) : 0x555a66);
   // deitar: primeiro senta na beirada, depois vira as pernas e encosta a cabeça
   let cobre = 0;
   if (e.tipo === 'dormir' || e.tipo === 'acordar'){
@@ -681,14 +1115,52 @@ renderer.setAnimationLoop(() => {
   antena.scale.setScalar(dorme ? .7 : 1 + Math.sin(t*3)*.12);
   nucleo.scale.setScalar(1 + Math.sin(t*(dorme ? 1.2 : 3))*.18);
 
+  // bonequinha: só escuta (inclina a cabecinha quando ele fala)
+  bCab.rotation.set(Math.sin(t*.5)*.03, Math.sin(t*.35)*.1, Math.sin(t*.6)*.04 + .14*falaSuave);
+  bOlhos.forEach(o => o.scale.y = (t % 5.3) < .13 ? .12 : 1);
+  bAntena.scale.setScalar(1 + Math.sin(t*2.4)*.1);
   filmar(t);
-  const h = horaDe(t); luz(h);
+  atualizarBalao(balaoTxt, pensando);
+  const h = TESTE === '?led' ? 22 : horaDe(t); luz(h);   // ?led: sempre de noite, pra ver o brilho
+  aplicarLed(t, ledAlvo, h);
   if (t - contado > 1 || !placar){ placar = placarDoDia(t); contado = t; }
-  const linha = FRASES[e.tipo === 'dormir' && k < 1 ? 'deitar' : e.tipo] + '\n' + (e.tipo === 'jogar' ? placar : diario(t));
+  const linha = FRASES[e.tipo === 'dormir' && k < 1 ? 'deitar' : e.tipo] + (e.tipo === 'jogar' && partida ? ': ' + JOGOS[partida.tipo] : '') + '\n' + (e.tipo === 'jogar' ? placar : e.tipo === 'controle' ? ledTexto : diario(t));
   if (linha !== ultimo) txt.textContent = ultimo = linha;
   relogio.textContent = String(Math.floor(h)).padStart(2,'0') + ':' + String(Math.floor(h*60)%60).padStart(2,'0');
   renderer.render(cena,camera);
 });
+
+/* ===== RECADOS NO CELULAR (só pra quem tocar no botão) ===== */
+const RECADOS_API = 'https://recados.gracanunes848.workers.dev';
+(() => {
+  const botao = document.getElementById('recados');
+  const rotulo = ligado => botao.textContent = ligado ? '💔 Parar recados' : '💌 Receber recados';
+  const podeAqui = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  if (podeAqui) navigator.serviceWorker.register('sw.js')
+    .then(r => r.pushManager.getSubscription()).then(rotulo).catch(() => {});
+  const aviso = t => { const a = document.getElementById('aviso'); a.textContent = t; a.hidden = false; setTimeout(() => a.hidden = true, 6000); };
+  botao.onclick = async () => {
+    if (!podeAqui) return aviso('No iPhone: toque em Compartilhar, "Adicionar à Tela de Início" e abra por lá.');
+    if (!RECADOS_API) return aviso('Os recados ainda não foram configurados.');
+    botao.disabled = true;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const envia = (method, sub) => fetch(RECADOS_API, {method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(sub)})
+        .then(r => { if (!r.ok) throw 0; });
+      let sub = await reg.pushManager.getSubscription();
+      if (sub){ await envia('DELETE', sub); await sub.unsubscribe(); rotulo(false); aviso('Pronto, não vou mais mandar recados.'); }
+      else if (await Notification.requestPermission() !== 'granted') aviso('As notificações estão bloqueadas.');
+      else {
+        const {chave} = await (await fetch(RECADOS_API)).json();
+        const bytes = Uint8Array.from(atob(chave.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
+        sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:bytes});
+        try { await envia('POST', sub); } catch (e){ await sub.unsubscribe(); throw e; }
+        rotulo(true); aviso('💌 Combinado! Vou te mandar recados.');
+      }
+    } catch { aviso('Não deu certo agora. Tente de novo.'); }
+    botao.disabled = false;
+  };
+})();
 
 /* ===== ZAP DO ROBÔ ===== */
 const API = 'https://robo.gracanunes848.workers.dev';   // cole aqui o endereço do seu Worker, ex: https://robo.seunome.workers.dev
