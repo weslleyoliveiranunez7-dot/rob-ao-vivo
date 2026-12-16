@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Robô ao vivo</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#12141c;font-family:system-ui,sans-serif;color:#fff}
+  body>canvas:not(#jogo){display:block;touch-action:none}
+  .box{position:fixed;left:16px;right:16px;padding:10px 14px;border-radius:14px;background:#000a;pointer-events:none}
+  #topo{top:calc(12px + env(safe-area-inset-top));display:flex;justify-content:space-between;font-weight:700}
+  #topo i{display:inline-block;width:9px;height:9px;border-radius:50%;background:#ff3b3b;margin-right:7px;animation:p 1.4s infinite}
+  #status{white-space:pre-line;bottom:calc(16px + env(safe-area-inset-bottom));text-align:center}
+  @keyframes p{50%{opacity:.25}}
+  #cam{position:fixed;right:16px;top:calc(66px + env(safe-area-inset-top));z-index:2;border:0;border-radius:99px;padding:10px 16px;background:#000a;color:#fff;font:600 14px system-ui}
+  body::after{content:"";position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,#000a)}
+  body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:1;border-block:0 solid #000;transition:border-width .6s}
+  body.cinema::before{border-block-width:7vh}
+  .box{z-index:2}
+  #status{bottom:calc(74px + env(safe-area-inset-bottom))}
+  [hidden]{display:none!important}
+  #abrir{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:3;border:0;border-radius:14px;padding:13px;background:#1f8f6a;color:#fff;font:700 16px system-ui}
+  #aviso{position:fixed;left:16px;right:16px;top:calc(10px + env(safe-area-inset-top));z-index:6;padding:14px 16px;border-radius:14px;background:#fff;color:#111;font-weight:700}
+  #zap{position:fixed;left:0;right:0;bottom:0;height:68%;max-width:520px;margin:auto;z-index:5;display:flex;flex-direction:column;background:#10181a;border-radius:18px 18px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+  #zap header{display:flex;gap:8px;align-items:center;padding:12px 14px;background:#1f8f6a;border-radius:18px 18px 0 0}
+  #zap header b{flex:1}
+  #zap header button{border:0;background:none;color:#fff;font-size:20px;min-width:32px}
+  #zap p{margin:0;padding:8px 14px;font-size:12px;color:#ffd666}
+  #lista{flex:1;overflow:auto;padding:8px 12px;display:flex;flex-direction:column;gap:8px}
+  .conversa{flex:none;text-align:left;border:0;border-radius:12px;padding:10px 12px;background:#1d282b;color:#fff;font:14px system-ui}
+  .conversa b{display:block}
+  .conversa span{display:block;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .nova{font-weight:700;background:#27464a}
+  .bolha{max-width:80%;padding:9px 12px;border-radius:12px;overflow-wrap:anywhere}
+  .pessoa{align-self:flex-end;background:#17664c}
+  .robo{align-self:flex-start;background:#2a3330}
+  #lista small{align-self:flex-end;opacity:.6}
+  #escrever{display:flex;flex-direction:column;gap:6px;padding:10px 12px}
+  #escrever div{display:flex;gap:6px}
+  #escrever input{flex:1;min-width:0;border:0;border-radius:12px;padding:11px;font:16px system-ui}
+  #escrever button{border:0;border-radius:12px;padding:0 16px;background:#1f8f6a;color:#fff;font-weight:700}
+  #jogo{display:none;position:fixed;left:16px;top:calc(66px + env(safe-area-inset-top));z-index:2;width:min(52vw,320px);border:3px solid #15171d;border-radius:10px}
+  #jogo.vendo{display:block}
+  #jogo.vendo.grande{width:min(calc(100vw - 38px),640px)}
+</style>
+</head>
+<body>
+<div class="box" id="topo"><span><i></i>AO VIVO</span><span id="hora"></span></div>
+<button id="cam">Câmera</button>
+<canvas id="jogo" width="320" height="200" onclick="this.classList.toggle('grande')"></canvas>
+<div id="aviso" hidden></div>
+<button id="abrir">💬 Zap do Robô</button>
+<div id="zap" hidden>
+  <header><button id="voltar" aria-label="Voltar">‹</button><b id="titulo"></b><button id="som" aria-label="Vibração">🔔</button><button id="fechar" aria-label="Fechar">✕</button></header>
+  <p>Conversas públicas: todo mundo pode ler. Não mande nome completo, telefone, endereço nem segredos.</p>
+  <div id="lista"></div>
+  <form id="escrever" hidden><input id="apelido" maxlength="16" placeholder="Apelido"><div><input id="texto" maxlength="200" placeholder="Mensagem"><button>Enviar</button></div></form>
+</div>
+<div class="box" id="status">Carregando o quarto...</div>
+
+<script>
+  const avisoCarga = m => { const s = document.getElementById('status'); if (s && s.textContent.startsWith('Carregando')) s.textContent = m; };
+  setTimeout(() => avisoCarga('A internet está lenta, ainda carregando...'), 8000);
+  addEventListener('error', e => avisoCarga('Erro ao abrir: ' + e.message));
+  addEventListener('unhandledrejection', () => avisoCarga('Não consegui baixar a biblioteca 3D. Confira a internet e recarregue.'));
+</script>
+<script type="module">
+const CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
+const THREE = await import(CDN).catch(() => import('https://unpkg.com/three@0.160.0/build/three.module.min.js'));
+let mensagens = [];
+
+/* ===== JOGO DE TIRO ===== */
+// TIRO: o joguinho do computador do robô (visto de cima).
+// Cada partida é calculada a partir do seu número, então todo mundo vê a mesma.
+const L = 320, A = 200, PPS = 30, DURACAO = 30;
+
+const CAIXAS = [[70,55,34,22],[216,48,26,40],[140,100,40,20],[66,142,26,30],[220,140,40,20]];
+
+function gerador(semente){
+  let a = semente >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const dentro = (x,y,f=0) => CAIXAS.some(([cx,cy,w,h]) => x > cx-f && x < cx+w+f && y > cy-f && y < cy+h+f);
+function visao(a,b){
+  for (let i=1;i<20;i++) if (dentro(a.x+(b.x-a.x)*i/20, a.y+(b.y-a.y)*i/20)) return false;
+  return true;
+}
+function andar(p,dx,dy){
+  const x = Math.max(8, Math.min(L-8, p.x+dx)), y = Math.max(18, Math.min(A-8, p.y+dy));
+  if (!dentro(x,p.y,6)) p.x = x;
+  if (!dentro(p.x,y,6)) p.y = y;
+}
+
+function criarPartida(numero, habilidade){
+  const r = gerador(Math.imul(numero+1, 2654435761));
+  const inimigos = [];
+  for (let i=0;i<6;i++){
+    let x, y;
+    do { x = 20 + r()*280; y = 22 + r()*90; } while (dentro(x,y,10));
+    inimigos.push({x, y, vida:40, espera:40 + r()*45, lado:r() < .5 ? -1 : 1});
+  }
+  return {r, hab:habilidade, passo:0, fim:null, inimigos, balas:[], faiscas:[],
+          heroi:{x:160, y:178, vida:100, espera:20, lado:1, ang:-Math.PI/2}};
+}
+
+function atirar(j,de,alvo,erro,meu){
+  const ang = Math.atan2(alvo.y-de.y, alvo.x-de.x) + (j.r()-.5)*erro;
+  const v = meu ? 6 : 4.6;
+  j.balas.push({x:de.x, y:de.y, vx:Math.cos(ang)*v, vy:Math.sin(ang)*v, meu});
+  if (meu) de.ang = ang;
+}
+
+function passo(j){
+  if (j.fim) return j;
+  const {heroi:h, r, hab} = j;
+  j.passo++;
+  // o robô escolhe o alvo: o inimigo mais perto, de preferência um que ele enxerga
+  let alvo, melhor = 1e9, ve = false;
+  for (const i of j.inimigos){
+    const v = visao(h,i), d = Math.hypot(i.x-h.x, i.y-h.y) + (v ? 0 : 400);
+    if (d < melhor){ melhor = d; alvo = i; ve = v; }
+  }
+  if (j.passo % 40 === 0 && r() < .5) h.lado *= -1;
+  const dx = alvo.x-h.x, dy = alvo.y-h.y, d = Math.hypot(dx,dy) || 1;
+  let mx = 0, my = 0;
+  const perto = !ve || d > 110 ? 1 : d < 60 ? -1 : 0;
+  mx += dx/d*perto - dy/d*h.lado*.8; my += dy/d*perto + dx/d*h.lado*.8;
+  // desviar das balas: quanto mais treinado, melhor
+  for (const b of j.balas){
+    if (b.meu || Math.hypot(b.x-h.x, b.y-h.y) > 38) continue;
+    const lado = (b.vx*(h.y-b.y) - b.vy*(h.x-b.x)) > 0 ? 1 : -1;
+    mx += -b.vy/4.6*lado*2.5*hab; my += b.vx/4.6*lado*2.5*hab;
+  }
+  const n = Math.hypot(mx,my) || 1, vel = 1.3 + hab*.7;
+  andar(h, mx/n*vel, my/n*vel);
+  if (--h.espera <= 0 && ve){ atirar(j,h,alvo,1.0 - hab*0.93,true); h.espera = 30 - hab*22; }
+
+  for (const i of j.inimigos){
+    const ex = h.x-i.x, ey = h.y-i.y, ed = Math.hypot(ex,ey) || 1, ev = visao(i,h);
+    if (r() < .02) i.lado *= -1;
+    const f = !ev || ed > 90 ? 1 : 0;
+    andar(i, (ex/ed*f - ey/ed*i.lado*.6)*.65, (ey/ed*f + ex/ed*i.lado*.6)*.65);
+    if (--i.espera <= 0 && ev){ atirar(j,i,h,0.2,false); i.espera = 30 + r()*30; }
+  }
+  j.balas = j.balas.filter(b => {
+    b.x += b.vx; b.y += b.vy;
+    if (b.x<0 || b.x>L || b.y<12 || b.y>A || dentro(b.x,b.y)) return false;
+    const atingido = b.meu ? j.inimigos.find(i => Math.hypot(i.x-b.x,i.y-b.y) < 8)
+                           : (Math.hypot(h.x-b.x,h.y-b.y) < 7 ? h : null);
+    if (!atingido) return true;
+    atingido.vida -= b.meu ? 20 : 25;
+    j.faiscas.push({x:b.x, y:b.y, t:j.passo});
+    return false;
+  });
+  j.inimigos = j.inimigos.filter(i => i.vida > 0);
+  j.faiscas = j.faiscas.filter(f => j.passo - f.t < 8);
+  if (!j.inimigos.length) j.fim = 'venceu';
+  else if (h.vida <= 0 || j.passo >= PPS*DURACAO) j.fim = 'perdeu';
+  return j;
+}
+
+function resultado(numero, habilidade){
+  const j = criarPartida(numero, habilidade);
+  while (!j.fim) passo(j);
+  return j.fim;
+}
+
+function boneco(g,x,y,ang,cor){
+  g.fillStyle = '#0005'; g.beginPath(); g.ellipse(x+2,y+3,7,5,0,0,7); g.fill();
+  g.save(); g.translate(x,y); g.rotate(ang);
+  g.fillStyle = '#222'; g.fillRect(2,1,11,3);
+  g.fillStyle = cor; g.beginPath(); g.arc(0,0,6.5,0,7); g.fill();
+  g.fillStyle = '#fff9'; g.fillRect(1,-3,3,6);
+  g.restore();
+}
+
+function desenhar(g, j, nivel){
+  g.fillStyle = '#3f7d46'; g.fillRect(0,0,L,A);
+  g.fillStyle = '#468a4e';
+  for (let y=12;y<A;y+=24) for (let x=(y%48 ? 24 : 0);x<L;x+=48) g.fillRect(x,y,24,24);
+  for (const [x,y,w,h] of CAIXAS){
+    g.fillStyle = '#0004'; g.fillRect(x+4,y+4,w,h);
+    g.fillStyle = '#b9833f'; g.fillRect(x,y,w,h);
+    g.strokeStyle = '#6e4a1e'; g.lineWidth = 2; g.strokeRect(x+1,y+1,w-2,h-2);
+    g.beginPath(); g.moveTo(x,y); g.lineTo(x+w,y+h); g.stroke();
+  }
+  const h = j.heroi;
+  for (const i of j.inimigos){
+    boneco(g, i.x, i.y, Math.atan2(h.y-i.y, h.x-i.x), '#e0483e');
+    g.fillStyle = '#e0483e'; g.fillRect(i.x-8, i.y-12, i.vida*.4, 2);
+  }
+  if (h.vida > 0) boneco(g, h.x, h.y, h.ang, '#3aa0ff');
+  for (const b of j.balas){ g.fillStyle = b.meu ? '#ffe66b' : '#ff8a5c'; g.fillRect(b.x-1.5,b.y-1.5,3,3); }
+  for (const f of j.faiscas){
+    g.strokeStyle = '#fff'; g.lineWidth = 1; g.beginPath(); g.arc(f.x,f.y,(j.passo-f.t)+2,0,7); g.stroke();
+  }
+  g.fillStyle = '#000b'; g.fillRect(0,0,L,13);
+  g.font = 'bold 9px monospace'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  g.fillStyle = '#fff'; g.fillText('VIDA', 4, 7);
+  g.fillStyle = '#555'; g.fillRect(28,4,60,6);
+  g.fillStyle = h.vida > 35 ? '#5ee06a' : '#ff5b4d'; g.fillRect(28,4,Math.max(0,h.vida)*.6,6);
+  g.fillStyle = '#fff'; g.fillText('INIMIGOS ' + j.inimigos.length, 100, 7);
+  g.fillText('NIVEL ' + nivel, 180, 7);
+  g.textAlign = 'right'; g.fillText(Math.ceil(DURACAO - j.passo/PPS) + 's', L-4, 7);
+  if (j.fim){
+    g.fillStyle = '#000a'; g.fillRect(0,70,L,60);
+    g.textAlign = 'center'; g.font = 'bold 30px monospace';
+    g.fillStyle = j.fim === 'venceu' ? '#5ee06a' : '#ff5b4d';
+    g.fillText(j.fim === 'venceu' ? 'VENCEU!' : 'PERDEU', L/2, 100);
+  }
+}
+
+
+/* ===== CÉREBRO =====
+   Tudo é calculado a partir do relógio. Por isso todo mundo que abre o site
+   vê o robô no mesmo lugar, fazendo a mesma coisa, sem precisar de servidor. */
+//<cerebro>
+const BLOCO = 20;            // segundos de cada "decisão"
+const VELOCIDADE = 1.2;      // metros por segundo
+const FUSO = -3 * 3600;      // horário de Brasília
+const CAMA = {x:-1.75, z:-2.08};     // onde ele para, ao lado da cama
+const CADEIRA = {x:-2.3, z:.7};     // onde ele para, ao lado da cadeira
+const JANELA_PC = 15;                // uma sessão de jogo = 15 blocos (5 min)
+const DEITAR = 5;                    // segundos para deitar ou levantar
+
+function sorte(n, sal){
+  let h = Math.imul(n ^ Math.imul(sal, 374761393), 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+const horaDe = t => (((t + FUSO) % 86400) + 86400) % 86400 / 3600;
+// As vontades dele mudam a cada dia (sorteio pela data, igual pra todo mundo)
+const fimDeSemana = d => d % 7 === 2 || d % 7 === 3;   // sábado e domingo
+function deita(d){
+  const r = sorte(d,12), k = sorte(d,22);
+  const folga = fimDeSemana(d+1) ? .5 : 0;                // sexta e sábado à noite
+  if (r < .80) return 20 + k*3 + folga;                   // o normal: 20h às 23h
+  if (r < .93) return 23 + k;                             // fica mais um pouco
+  return 24.5 + k*1.5;                                    // de vez em quando vira a madrugada
+}
+function acorda(d){
+  const r = sorte(d,11), k = sorte(d,21);
+  if (deita(d-1) > 24) return 9 + k*2;                    // dormiu muito tarde
+  if (r < .12) return 5 + k;                              // resolveu madrugar
+  if (r < .85) return 6 + k*2 + (fimDeSemana(d) ? 1 : 0); // o normal
+  return 8.5 + k*1.5;                                     // preguiça
+}
+const hm = h => { const m = Math.round(h*60) % 1440; return Math.floor(m/60) + 'h' + String(m%60).padStart(2,'0'); };
+function diario(t){
+  const d = Math.floor((t+FUSO)/86400);
+  return 'Hoje: acordar ' + hm(acorda(d)) + ' · dormir ' + hm(deita(d));
+}
+function dormindo(n){
+  const t = n*BLOCO, d = Math.floor((t+FUSO)/86400), h = horaDe(t);
+  if (h < acorda(d)){
+    if (h+24 < deita(d-1)) return false;               // virou a noite acordado
+    return sorte(Math.floor(t/900),13) > .06;          // às vezes perde o sono
+  }
+  if (h >= deita(d)) return true;
+  const cochilo = 13 + sorte(d,15)*3;                  // tem dia que dá vontade
+  return sorte(d,14) < .35 && h >= cochilo && h < cochilo + .3 + sorte(d,16);
+}
+
+const sessoes = new Map();
+function sessaoPC(w){   // às vezes dá vontade de jogar (nunca na hora de dormir)
+  if (!sessoes.has(w)){
+    let ok = sorte(w,31) < .3;
+    for (let i=0; ok && i<JANELA_PC; i++) ok = !dormindo(w*JANELA_PC+i);
+    sessoes.set(w,ok);
+  }
+  return sessoes.get(w);
+}
+const noPC = tipo => tipo === 'jogar' || tipo === 'mensagem';
+const lendo = n => mensagens.find(m => { const b = Math.floor(m.ler/BLOCO); return n === b || n === b+1; });
+function plano(n){
+  if (lendo(n)) return {tipo:'mensagem', x:CADEIRA.x, z:CADEIRA.z, olhar:-Math.PI/2};
+  if (dormindo(n)) return {tipo:'dormir', x:CAMA.x, z:CAMA.z, olhar:Math.PI/2};
+  if (sessaoPC(Math.floor(n/JANELA_PC))) return {tipo:'jogar', x:CADEIRA.x, z:CADEIRA.z, olhar:-Math.PI/2};
+  const r = sorte(n,1);
+  if (r < .18) return {tipo:'janela', x:(sorte(n,2)-.5)*1.6, z:-2.8, olhar:Math.PI};
+  const h = horaDe(n*BLOCO), d = Math.floor((n*BLOCO+FUSO)/86400);
+  const tipos = ['olhar','pensar','alongar','sentar','acenar','parado'];
+  // o humor do dia e a hora puxam as escolhas dele
+  tipos.push(tipos[Math.floor(sorte(d,17)*tipos.length)]);
+  if (h < 11) tipos.push('alongar'); else if (h >= 19 || h < 5) tipos.push('sentar','pensar');
+  const tipo = tipos[Math.floor(sorte(n,4)*tipos.length)];
+  return {
+    tipo,
+    x:-1.5 + sorte(n,2)*4.2,            // não atravessa a cama
+    z:(sorte(n,3)-.5)*5.4,
+    olhar: tipo === 'acenar' ? Math.PI/4 : sorte(n,5)*Math.PI*2
+  };
+}
+
+const suave = k => { k = Math.min(1, Math.max(0, k)); return k*k*(3-2*k); };
+const girar = (a,b,k) => a + Math.atan2(Math.sin(b-a), Math.cos(b-a)) * k;
+
+function estado(t){
+  const n = Math.floor(t / BLOCO), s = t - n*BLOCO;
+  const de = plano(n-1), p = plano(n);
+  const dx = p.x-de.x, dz = p.z-de.z, dist = Math.hypot(dx,dz);
+  const levantar = de.tipo === 'dormir' && p.tipo !== 'dormir' ? DEITAR : noPC(de.tipo) && !noPC(p.tipo) ? 1.2 : 0;
+  const virar = .7, dur = dist / VELOCIDADE, chegou = levantar + virar + dur;
+  const e = {x:p.x, z:p.z, yaw:p.olhar, passo:0, anda:0, tipo:p.tipo, pose:0, s};
+  if (dist < .05){
+    e.yaw = girar(de.olhar, p.olhar, suave(s/1.5));
+  } else {
+    const rumo = Math.atan2(dx,dz);
+    if (s < chegou){
+      const k = Math.min(1, Math.max(0, (s-levantar-virar)/dur));
+      e.x = de.x + dx*k; e.z = de.z + dz*k;
+      e.yaw = girar(de.olhar, rumo, suave((s-levantar)/virar));
+      if (s > levantar+virar){
+        e.anda = Math.min(1, k*dist*3, (1-k)*dist*3);
+        e.passo = k*dist*5;
+        e.tipo = 'andar';
+      }
+    } else e.yaw = girar(rumo, p.olhar, suave((s-chegou)/1));
+  }
+  if (levantar && s < levantar){ e.tipo = de.tipo === 'dormir' ? 'acordar' : 'levantar'; e.pose = 1 - s/levantar; }
+  else if (p.tipo === 'dormir'){
+    e.pose = de.tipo === 'dormir' ? 1 : Math.min(1, Math.max(0, (s-chegou-1)/DEITAR));
+  } else if (noPC(p.tipo)){
+    e.pose = noPC(de.tipo) ? 1 : Math.min(1, Math.max(0, (s-chegou-.5)/1.2));
+  } else if (e.tipo !== 'andar' && s >= chegou){
+    const fim = plano(n+1).tipo === 'dormir' ? BLOCO : BLOCO - .2;
+    e.pose = Math.min(suave((s-chegou-.5)/1.5), suave((fim-s)/1.5));
+  }
+  return e;
+}
+//</cerebro>
+
+const FRASES = {
+  andar:'🚶 Andando pelo quarto', olhar:'👀 Dando uma olhada em volta',
+  pensar:'🤔 Pensando na vida', alongar:'🙆 Se espreguiçando',
+  sentar:'🧘 Sentado no chão, descansando', acenar:'👋 Dando um oi pra quem está assistindo',
+  parado:'🙂 De boa, parado um pouco', janela:'🪟 Olhando pela janela',
+  dormir:'😴 Dormindo, porque deu vontade', acordar:'🥱 Decidiu levantar', deitar:'🛏️ Indo deitar',
+  jogar:'🎮 Jogando no computador', levantar:'🪑 Levantando do computador', mensagem:'💬 Vendo as mensagens'
+};
+
+/* ===== CENA ===== */
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+document.body.prepend(renderer.domElement);
+const cena = new THREE.Scene();
+cena.background = new THREE.Color(0x0e1017);
+const camera = new THREE.PerspectiveCamera(35,1,.1,100);
+
+const mat = (cor, rug=.75, met=0) => new THREE.MeshStandardMaterial({color:cor, roughness:rug, metalness:met});
+function peca(geo, m, x, y, z, pai=cena){
+  const o = new THREE.Mesh(geo, typeof m === 'number' ? mat(m) : m);
+  o.position.set(x,y,z); o.castShadow = o.receiveShadow = true; pai.add(o); return o;
+}
+const caixa = (w,h,d,m,x,y,z,pai) => peca(new THREE.BoxGeometry(w,h,d), m, x,y,z, pai);
+// caixa com cantos arredondados
+function redonda(w,h,d,r,m,x,y,z,pai){
+  r = Math.min(r, w/2.05, h/2.05, d/2.05);
+  const f = new THREE.Shape(), c = r*1.1, a = w/2-c, b = h/2-c;
+  f.absarc( a, b, c, 0, Math.PI/2);
+  f.absarc(-a, b, c, Math.PI/2, Math.PI);
+  f.absarc(-a,-b, c, Math.PI, Math.PI*1.5);
+  f.absarc( a,-b, c, Math.PI*1.5, Math.PI*2);
+  const g = new THREE.ExtrudeGeometry(f,{depth:d-2*r, bevelSize:r, bevelOffset:-r, bevelThickness:r, bevelSegments:4, curveSegments:6});
+  g.center();
+  return peca(g, m, x,y,z, pai);
+}
+const bola = (r,m,x,y,z,pai) => peca(new THREE.SphereGeometry(r,24,16), m, x,y,z, pai);
+
+/* ===== QUARTO ===== */
+const TABUAS = [0xb57f52,0xa97449,0xbd8a5c,0xa26f46];
+for (let i=0;i<14;i++) for (let j=0;j<4;j++){
+  const z = -3.5 + j*2 + (i%2 ? 1 : 0), de = Math.max(-3.5,z), ate = Math.min(3.5,z+2);
+  if (ate > de) caixa(.488,.2,ate-de-.012, mat(TABUAS[(i*3+j)%4],.55), -3.25+i*.5, -.1, (de+ate)/2);
+}
+caixa(7,.1,7,0x4a2f1e,0,-.16,0);
+const paredes = [[0,-3.6,7.4,.2],[0,3.6,7.4,.2],[-3.6,0,.2,7],[3.6,0,.2,7]].map(([x,z,w,d]) => {
+  const g = new THREE.Group(); cena.add(g);
+  const n = new THREE.Vector3(Math.sign(x),0,Math.sign(z));
+  caixa(w,2.3,d,0xcfc8ba,x,1.15,z,g);
+  caixa(w+.02,.08,d+.02,0x8c8578,x,2.33,z,g);                          // acabamento no topo
+  caixa(x ? .05 : 7, .16, x ? 7 : .05, 0xf2efe8, x-n.x*.125, .08, z-n.z*.125, g); // rodapé
+  g.userData.n = n;
+  return g;
+});
+// janela
+const ceu = new THREE.MeshBasicMaterial();
+const janela = paredes[0];
+redonda(2.1,1.2,.06,.03,0x5b4636,0,1.35,-3.49,janela);
+caixa(1.9,1,.04,ceu,0,1.35,-3.45,janela);
+caixa(.06,1,.04,0x5b4636,0,1.35,-3.42,janela);
+caixa(1.9,.05,.04,0x5b4636,0,1.35,-3.42,janela);
+redonda(2.25,.09,.22,.03,0xf2efe8,0,.74,-3.4,janela);
+// mancha de luz que entra pela janela
+const facho = new THREE.MeshBasicMaterial({color:0xfff0c8, transparent:true, opacity:0, depthWrite:false});
+const mancha = caixa(1.8,.002,1.8,facho,0,.004,-2.1); mancha.castShadow = false;
+
+/* ===== CAMA ===== */
+const MADEIRA = mat(0x6b442b,.6), LENCOL = mat(0xf4f1ea,.9), COBERTA = mat(0x3b5b92,.95);
+redonda(1.3,.22,2.34,.04,MADEIRA,-2.75,.17,-2.29);
+[[-3.33,-3.4],[-2.17,-3.4],[-3.33,-1.18],[-2.17,-1.18]].forEach(([x,z]) => caixa(.1,.12,.1,MADEIRA,x,.04,z));
+redonda(1.34,.95,.12,.05,MADEIRA,-2.75,.55,-3.42);          // cabeceira
+redonda(1.2,.2,2.22,.09,LENCOL,-2.75,.35,-2.29);            // colchão
+redonda(.82,.17,.42,.08,mat(0xffffff,.95),-2.75,.5,-3.05);  // travesseiro
+const dobrada = redonda(1.24,.07,.55,.03,COBERTA,-2.75,.47,-1.45);
+const coberta = new THREE.Group(); coberta.position.set(-2.75,.45,-1.72); cena.add(coberta);
+redonda(1.24,.46,1.1,.2,COBERTA,0,.21,0,coberta);
+redonda(1.25,.08,.2,.04,LENCOL,0,.42,-.47,coberta);         // dobra do lençol
+
+/* ===== COMPUTADOR ===== */
+const PRETO = mat(0x15171d,.4,.4);
+redonda(.8,.07,1.8,.03,MADEIRA,-3.05,.8,1.4);                                // mesa
+[[-3.38,.58],[-3.38,2.22],[-2.72,.58],[-2.72,2.22]].forEach(([x,z]) => caixa(.07,.78,.07,PRETO,x,.39,z));
+redonda(.06,.66,1.04,.02,PRETO,-3.25,1.3,1.4);                               // monitor
+caixa(.05,.16,.1,PRETO,-3.27,.9,1.4); redonda(.26,.025,.4,.01,PRETO,-3.22,.85,1.4);
+redonda(.22,.035,.6,.012,PRETO,-2.8,.855,1.33);                              // teclado
+redonda(.13,.05,.09,.02,PRETO,-2.8,.86,1.82);                                // mouse
+redonda(.3,.6,.28,.04,PRETO,-3.1,.32,2.0); caixa(.01,.4,.03,luzOlhoPC(),-2.945,.32,2.0); // gabinete
+function luzOlhoPC(){ return new THREE.MeshBasicMaterial({color:0x8b5cff}); }
+redonda(.56,.1,.56,.04,AZULCADEIRA(),-2.25,.4,1.4);                          // cadeira
+redonda(.1,.62,.52,.04,AZULCADEIRA(),-1.95,.76,1.4);
+peca(new THREE.CylinderGeometry(.05,.05,.36,12),PRETO,-2.25,.19,1.4);
+redonda(.5,.05,.5,.02,PRETO,-2.25,.03,1.4);
+function AZULCADEIRA(){ return mat(0x8a2f3b,.8); }
+// a tela do monitor é o próprio jogo
+const jogoTela = document.getElementById('jogo'), g2 = jogoTela.getContext('2d');
+const textura = new THREE.CanvasTexture(jogoTela);
+textura.colorSpace = THREE.SRGBColorSpace;
+const monitor = caixa(.012,.58,.95,PRETO,-3.212,1.3,1.4);
+const tela3d = new THREE.Mesh(new THREE.PlaneGeometry(.95,.59), new THREE.MeshBasicMaterial({map:textura, toneMapped:false}));
+tela3d.position.set(-3.2,1.3,1.4); tela3d.rotation.y = Math.PI/2; cena.add(tela3d);
+
+/* ===== PARTIDAS: o robô vai melhorando com os dias ===== */
+const ESTREIA = Date.UTC(2026,11,16,3)/1000;
+const habilidade = t => .36 + .38*(1 - Math.exp(-Math.max(0,t-ESTREIA)/86400/20));
+const nivel = t => 1 + Math.floor(habilidade(t)*10);
+const feitas = new Map();
+let partida = null, numero = -1;
+function placarDoDia(t){   // conta as partidas de hoje (poucas por quadro, pra não travar)
+  const inicio = Math.floor((t+FUSO)/86400)*86400 - FUSO;
+  let v = 0, d = 0, novas = 0;
+  for (let w = Math.ceil(inicio/(JANELA_PC*BLOCO)); w*JANELA_PC*BLOCO < t; w++){
+    if (!sessaoPC(w)) continue;
+    for (let i=0;i<7;i++){
+      const m = w*JANELA_PC + 1 + i*2, t0 = m*BLOCO;
+      if (t0 + DURACAO > t) break;
+      if (!feitas.has(m)){ if (novas++ > 2) continue; feitas.set(m, resultado(m, habilidade(t0))); }
+      feitas.get(m) === 'venceu' ? v++ : d++;
+    }
+  }
+  return 'Hoje no jogo: ' + v + ' vitórias · ' + d + ' derrotas · nível ' + nivel(t);
+}
+function rodarJogo(t, jogando){
+  // partida de número m começa no instante m*BLOCO e ocupa 2 blocos (30s de jogo + resultado)
+  let m = null;
+  if (jogando){
+    const n = Math.floor(t/BLOCO), dentro = n - Math.floor(n/JANELA_PC)*JANELA_PC;
+    if (TESTE === '?pc') m = Math.floor(n/2)*2;
+    else if (dentro >= 1) m = n - (dentro-1)%2;
+  }
+  if (m === null){
+    g2.fillStyle = '#10142a'; g2.fillRect(0,0,320,200);
+    g2.fillStyle = '#5ff0ff'; g2.font = 'bold 22px monospace'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
+    g2.fillText(jogando ? 'CARREGANDO...' : 'TIRO', 160, 100);
+    partida = null;
+  } else {
+    if (!partida || numero !== m){ numero = m; partida = criarPartida(m, habilidade(m*BLOCO)); }
+    const ate = Math.floor((t - m*BLOCO)*PPS);
+    while (!partida.fim && partida.passo < ate) passo(partida);
+    desenhar(g2, partida, nivel(m*BLOCO));
+  }
+  textura.needsUpdate = true;
+  jogoTela.classList.toggle('vendo', jogando);
+  return m === null ? null : partida.fim;
+}
+
+function escrever(txt,x,y,cor,tam){ g2.fillStyle = cor; g2.font = 'bold ' + tam + 'px sans-serif'; g2.textAlign = 'left'; g2.textBaseline = 'middle'; g2.fillText(txt,x,y,300-x); }
+function telaZap(t){
+  const m = lendo(Math.floor(t/BLOCO)); if (!m) return;
+  g2.fillStyle = '#0f1a17'; g2.fillRect(0,0,320,200);
+  g2.fillStyle = '#1f8f6a'; g2.fillRect(0,0,320,30);
+  escrever('Zap do Robô · ' + m.nome, 10,15,'#fff',14);
+  g2.fillStyle = '#2a3330'; g2.fillRect(10,45,280,40);
+  escrever(m.texto, 18,65,'#fff',13);
+  g2.fillStyle = '#17664c'; g2.fillRect(30,110,280,40);
+  escrever(m.resposta || (t >= m.ler ? 'digitando...' : ''), 38,130,'#fff',13);
+  textura.needsUpdate = true; jogoTela.classList.add('vendo');
+}
+function notificacao(nome){
+  g2.fillStyle = '#1f8f6a'; g2.fillRect(40,20,270,30);
+  escrever('🔔 Nova mensagem de ' + nome, 50,35,'#fff',13);
+  textura.needsUpdate = true;
+}
+
+/* ===== ROBÔ ===== */
+const robo = new THREE.Group(), corpo = new THREE.Group();
+cena.add(robo); robo.add(corpo);
+const BRANCO = mat(0xf1f4f8,.28,.25), ESCURO = mat(0x2b303b,.45,.6), AZUL = mat(0x3aa0ff,.3,.4);
+const luzOlho = new THREE.MeshBasicMaterial({color:0x5ff0ff});
+redonda(.54,.5,.36,.14,BRANCO,0,1.03,0,corpo);                // peito
+redonda(.38,.16,.28,.07,ESCURO,0,.72,0,corpo);                // quadril
+redonda(.26,.17,.05,.02,ESCURO,0,1.07,.17,corpo);
+const nucleo = bola(.045,new THREE.MeshBasicMaterial({color:0x5ff0ff}),0,1.07,.2,corpo);
+redonda(.34,.38,.14,.06,AZUL,0,1.04,-.21,corpo);              // mochila
+peca(new THREE.CylinderGeometry(.08,.09,.1,20),ESCURO,0,1.31,0,corpo);
+
+const cabeca = new THREE.Group(); cabeca.position.y = 1.33; corpo.add(cabeca);
+redonda(.58,.45,.47,.17,BRANCO,0,.25,0,cabeca);
+redonda(.45,.27,.06,.03,mat(0x0c1018,.12,.5),0,.25,.215,cabeca); // visor
+const olhos = [-.1,.1].map(x => redonda(.075,.095,.02,.009,luzOlho,x,.26,.25,cabeca));
+redonda(.11,.022,.02,.008,luzOlho,0,.17,.25,cabeca);           // boca
+[-.31,.31].forEach(x => peca(new THREE.CylinderGeometry(.085,.085,.07,24),AZUL,x,.25,0,cabeca).rotation.z = Math.PI/2);
+peca(new THREE.CylinderGeometry(.012,.012,.15,8),ESCURO,0,.54,0,cabeca);
+const antena = bola(.045,new THREE.MeshBasicMaterial({color:0x3aa0ff}),0,.63,0,cabeca);
+
+// braço e perna com duas partes (ombro/cotovelo, quadril/joelho)
+function membro(x,y,comp,raio){
+  const junta = new THREE.Group(); junta.position.set(x,y,0); corpo.add(junta);
+  const meio = new THREE.Group(); meio.position.y = -comp; junta.add(meio);
+  [junta,meio].forEach(g => {
+    bola(raio*1.15,ESCURO,0,0,0,g);
+    peca(new THREE.CapsuleGeometry(raio,comp-raio*2,6,14),BRANCO,0,-comp/2,0,g);
+  });
+  junta.meio = meio;
+  return junta;
+}
+const bracos = [-.36,.36].map(x => membro(x,1.19,.27,.07));
+bracos.forEach(b => bola(.085,ESCURO,0,-.29,0,b.meio));        // mãos
+const pernas = [-.14,.14].map(x => membro(x,.68,.34,.085));
+pernas.forEach(p => redonda(.2,.11,.29,.05,AZUL,0,-.285,.05,p.meio)); // pés
+
+/* ===== LUZ: acompanha o horário real ===== */
+const ambiente = new THREE.HemisphereLight(0xdfe8ff,0x6b5040,1); cena.add(ambiente);
+const sol = new THREE.DirectionalLight(0xfff2dd,2);
+sol.position.set(3,8,4); sol.castShadow = true; sol.shadow.mapSize.set(1024,1024);
+sol.shadow.bias = -.0005; sol.shadow.normalBias = .03;
+Object.assign(sol.shadow.camera,{left:-6,right:6,top:6,bottom:-6});
+cena.add(sol);
+const brilho = new THREE.PointLight(0x5ff0ff,0,4); corpo.add(brilho); brilho.position.set(0,1.2,.5);
+const DIA = new THREE.Color(0x9fd8ff), NOITE = new THREE.Color(0x0b1438);
+function luz(h){
+  const dia = Math.max(0, Math.min(1, h-5.5, 18.8-h));
+  ambiente.intensity = .5 + .9*dia;
+  sol.intensity = .5 + 1.7*dia;
+  sol.color.set(dia > .5 ? 0xffe9c4 : 0x8fa4ff);
+  ceu.color.copy(NOITE).lerp(DIA,dia);
+  facho.opacity = .14*dia;
+  brilho.intensity = 1.5*(1-dia);
+}
+
+/* ===== CÂMERA: 3 modos, arraste pra girar, pinça/scroll pra zoom ===== */
+const MODOS = ['🎥 Quarto','🎯 Seguindo','🎬 Cinema'];
+let modo = 0, giro = Math.PI/4, alto = .9, zoom = 1, pinca = 0;
+const botao = document.getElementById('cam');
+botao.textContent = MODOS[modo];
+botao.onclick = () => {
+  modo = (modo+1) % 3; botao.textContent = MODOS[modo];
+  document.body.classList.toggle('cinema', modo === 2);
+};
+const dedos = new Map(), tela = renderer.domElement;
+tela.onpointerdown = e => { dedos.set(e.pointerId,e); tela.setPointerCapture(e.pointerId); };
+tela.onpointerup = tela.onpointercancel = e => { dedos.delete(e.pointerId); pinca = 0; };
+tela.onpointermove = e => {
+  const antes = dedos.get(e.pointerId); if (!antes) return;
+  dedos.set(e.pointerId,e);
+  if (dedos.size === 1){
+    giro -= (e.clientX-antes.clientX)*.008;
+    alto = Math.min(1.5, Math.max(.5, alto + (e.clientY-antes.clientY)*.006));
+  } else {
+    const [a,b] = [...dedos.values()];
+    const d = Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY);
+    if (pinca) zoom = Math.min(2.5, Math.max(.7, zoom*d/pinca));
+    pinca = d;
+  }
+};
+tela.onwheel = e => zoom = Math.min(2.5, Math.max(.7, zoom - e.deltaY*.001));
+function tamanho(){
+  renderer.setSize(innerWidth,innerHeight);
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+}
+addEventListener('resize',tamanho); tamanho();
+
+const alvo = new THREE.Vector3(0,.4,0), meta = new THREE.Vector3(), posicao = new THREE.Vector3(), lado = new THREE.Vector3();
+let antesT = 0;
+function filmar(t){
+  const dt = antesT ? Math.min(.1, t-antesT) : 100; antesT = t;   // 1º quadro já começa no lugar
+  const base = Math.max(15, 11/camera.aspect*1.6);
+  let g = giro, a = alto, dist = base;
+  meta.set(0,.4,0);
+  if (modo){ meta.set(robo.position.x, .9, robo.position.z); dist = base*.5; }
+  if (modo === 2){ g += t*.08 % (Math.PI*2); a = .55 + Math.sin(t*.2)*.12; dist = base*(.42 + Math.sin(t*.13)*.07); }
+  dist /= zoom;
+  g += Math.sin(t*.4)*.012; a += Math.sin(t*.53)*.006;            // leve balanço de câmera na mão
+  const k = 1 - Math.exp(-dt*3);
+  alvo.lerp(meta,k);
+  lado.set(Math.sin(g)*Math.cos(a)*dist, Math.sin(a)*dist, Math.cos(g)*Math.cos(a)*dist).add(alvo);
+  posicao.lerp(lado,k);
+  camera.position.copy(posicao); camera.lookAt(alvo);
+  lado.copy(posicao).sub(alvo);
+  paredes.forEach(p => p.visible = p.userData.n.dot(lado) < 0);
+}
+
+/* ===== ANIMAÇÃO ===== */
+const txt = document.getElementById('status'), relogio = document.getElementById('hora');
+let ultimo = '', placar = '', contado = 0;
+const TESTE = typeof location !== 'undefined' ? location.search : '';
+renderer.setAnimationLoop(() => {
+  const t = Date.now()/1000;
+  // abrir o site com ?cama no final do link mostra o deitar e levantar em repetição
+  const e = TESTE === '?cama' ? {x:CAMA.x, z:CAMA.z, yaw:Math.PI/2, passo:0, anda:0, tipo:'dormir', s:0,
+                     pose:Math.min(1, Math.max(0, 1.6 - Math.abs(t%14 - 7)/DEITAR*1.6))}
+          : TESTE === '?pc' ? {x:CADEIRA.x, z:CADEIRA.z, yaw:-Math.PI/2, passo:0, anda:0, tipo:'jogar', s:0, pose:1}
+          : estado(t);
+  const k = e.pose;
+  robo.position.set(e.x,0,e.z); robo.rotation.y = e.yaw;
+  corpo.position.set(0, Math.sin(t*2)*.008 + Math.abs(Math.sin(e.passo))*.045*e.anda, 0);
+  corpo.rotation.set(.06*e.anda,0,0); cabeca.rotation.set(Math.sin(t*.7)*.02,0,0);
+  const balanco = Math.sin(e.passo)*.6*e.anda;
+  [1,-1].forEach((s,i) => {
+    pernas[i].rotation.set(s*balanco,0,0);
+    pernas[i].meio.rotation.set(Math.max(0,-s*Math.cos(e.passo))*.9*e.anda,0,0);
+    bracos[i].rotation.set(-s*balanco,0,-s*.08);
+    bracos[i].meio.rotation.set(-.15 - .25*e.anda,0,0);
+  });
+
+  if (e.tipo === 'olhar' || e.tipo === 'janela') cabeca.rotation.y = Math.sin(e.s*.9)*.9*k;
+  if (e.tipo === 'pensar'){
+    bracos[1].rotation.x = -.8*k; bracos[1].meio.rotation.x = -.15 - 1.9*k; bracos[1].rotation.z = .08 - .3*k;
+    cabeca.rotation.z = .2*k; cabeca.rotation.x = -.12*k;
+  }
+  if (e.tipo === 'alongar'){ bracos[0].rotation.z = -2.8*k; bracos[1].rotation.z = 2.8*k; cabeca.rotation.x = -.3*k; }
+  if (e.tipo === 'acenar'){ bracos[1].rotation.z = .08 + 1.9*k; bracos[1].meio.rotation.z = (.9 + Math.sin(t*9)*.5)*k; }
+  else bracos[1].meio.rotation.z = 0;
+  if (e.tipo === 'sentar'){
+    corpo.position.y -= .56*k;
+    pernas.forEach(p => { p.rotation.x = -1.57*k; p.meio.rotation.x = .1*k; });
+    cabeca.rotation.y = Math.sin(e.s*.5)*.5*k;
+  }
+  // deitar: primeiro senta na beirada, depois vira as pernas e encosta a cabeça
+  let cobre = 0;
+  if (e.tipo === 'dormir' || e.tipo === 'acordar'){
+    const senta = suave(k*2.2), deita = suave(k*2.2 - 1);
+    const mix = (de,ate,v) => de + (ate-de)*v;
+    const incl = -Math.PI/2*deita, quadril = mix(mix(.68,.49,senta), .66, deita);
+    robo.position.x = mix(mix(e.x,-2.15,senta), -2.75, deita);
+    robo.rotation.y = mix(e.yaw, 0, deita);
+    corpo.rotation.x = incl;
+    corpo.position.set(0, quadril - .68*Math.cos(incl), -.68*Math.sin(incl));
+    pernas.forEach(p => { p.rotation.x = mix(-1.57*senta, 0, deita); p.meio.rotation.x = mix(1.5*senta, 0, deita); });
+    cabeca.rotation.x = .12*deita;
+    cobre = suave((k-.85)/.15);
+  }
+  coberta.visible = cobre > 0; coberta.scale.y = Math.max(.05,cobre); dobrada.visible = !coberta.visible;
+  let fim = rodarJogo(t, e.tipo === 'jogar' && k > .95);
+  const nova = mensagens.find(m => t < m.ler);             // chegou e ele ainda não viu
+  if (e.tipo === 'mensagem' && k > .95){ telaZap(t); fim = null; }
+  else if (nova) notificacao(nova.nome);
+  if (noPC(e.tipo) || e.tipo === 'levantar'){
+    const a = suave(k);
+    robo.position.z = e.z + (1.4 - e.z)*a;
+    robo.rotation.y = e.yaw + Math.atan2(Math.sin(-Math.PI/2-e.yaw), Math.cos(-Math.PI/2-e.yaw))*a;
+    corpo.position.y -= .19*a;
+    corpo.rotation.x = .04*a;
+    pernas.forEach(p => { p.rotation.x = -1.57*a; p.meio.rotation.x = 1.5*a; });
+    bracos.forEach((b,i) => { b.rotation.x = -.65*a; b.meio.rotation.x = (-.95 + Math.sin(t*(11+i*4))*.07)*a; });
+    cabeca.rotation.y = Math.sin(t*1.3)*.07*a;
+    if (fim === 'venceu'){ bracos[0].rotation.z = -2.6; bracos[1].rotation.z = 2.6; }   // comemora
+    if (fim === 'perdeu') cabeca.rotation.x = .4;                                      // lamenta
+  }
+  const dorme = e.tipo === 'dormir' && k > .5;
+  olhos.forEach(o => o.scale.y = dorme || (t % 4.3) < .13 ? .12 : 1);
+  antena.scale.setScalar(dorme ? .7 : 1 + Math.sin(t*3)*.12);
+  nucleo.scale.setScalar(1 + Math.sin(t*(dorme ? 1.2 : 3))*.18);
+
+  filmar(t);
+  const h = horaDe(t); luz(h);
+  if (t - contado > 1 || !placar){ placar = placarDoDia(t); contado = t; }
+  const linha = FRASES[e.tipo === 'dormir' && k < 1 ? 'deitar' : e.tipo] + '\n' + (e.tipo === 'jogar' ? placar : diario(t));
+  if (linha !== ultimo) txt.textContent = ultimo = linha;
+  relogio.textContent = String(Math.floor(h)).padStart(2,'0') + ':' + String(Math.floor(h*60)%60).padStart(2,'0');
+  renderer.render(cena,camera);
+});
+
+/* ===== ZAP DO ROBÔ ===== */
+const API = 'https://robo.gracanunes848.workers.dev';   // cole aqui o endereço do seu Worker, ex: https://robo.seunome.workers.dev
+const $ = id => document.getElementById(id);
+const guardar = (k,v) => { try { localStorage.setItem(k,v); } catch {} };
+const ler = k => { try { return localStorage.getItem(k); } catch { return null; } };
+let quem = ler('quem');
+if (!quem){ quem = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2,'0')).join(''); guardar('quem',quem); }
+let minhaConv = API ? ler('conv') : 'teste', aberta = null, mudo = false, primeira = true, novasNaoVistas = 0, avisoT = 0;
+const conhecidas = new Set(), respondidas = new Set(), testes = [];
+
+function avisar(texto){
+  $('aviso').textContent = texto; $('aviso').hidden = false;
+  clearTimeout(avisoT); avisoT = setTimeout(() => $('aviso').hidden = true, 5000);
+  if (!mudo && navigator.vibrate) navigator.vibrate([150,80,150]);
+}
+function receber(lista){
+  mensagens = lista;
+  for (const m of lista){
+    if (!conhecidas.has(m.id)){
+      conhecidas.add(m.id);
+      if (!primeira){ avisar('🔔 Nova mensagem de ' + m.nome); if ($('zap').hidden) novasNaoVistas++; }
+    }
+    if (m.resposta && !respondidas.has(m.id)){
+      respondidas.add(m.id);
+      if (!primeira) avisar('🤖 O robô respondeu ' + m.nome);
+    }
+  }
+  primeira = false; pintar();
+}
+async function atualizar(){
+  if (!API){
+    const t = Date.now()/1000;
+    receber(testes.map(m => ({...m, resposta: t >= m.ler+12 ? m.depois : null})));
+  } else if (!document.hidden){
+    try { receber((await (await fetch(API)).json()).msgs); } catch {}
+  }
+}
+setInterval(atualizar, API ? 15000 : 2000); atualizar();
+
+function el(tag, classe, texto){
+  const e = document.createElement(tag); e.className = classe || ''; if (texto) e.textContent = texto; return e;
+}
+function pintar(){
+  $('abrir').textContent = '💬 Zap do Robô' + (novasNaoVistas ? ' (' + novasNaoVistas + ')' : '');
+  if ($('zap').hidden) return;
+  const lista = $('lista'); lista.textContent = '';
+  const convs = new Map();
+  mensagens.forEach(m => { convs.delete(m.conv); convs.set(m.conv, [...(convs.get(m.conv) || mensagens.filter(x => x.conv === m.conv))]); });
+  const minha = aberta === 'nova' || (aberta && aberta === minhaConv);
+  $('voltar').hidden = !aberta;
+  $('escrever').hidden = !minha;
+  $('titulo').textContent = !aberta ? 'Zap do Robô' : minha ? 'Minha conversa' : 'Conversa de ' + (convs.get(aberta)?.[0].nome || '');
+  if (!aberta){
+    const b = el('button','conversa nova', '✏️ Minha conversa');
+    b.onclick = () => { aberta = minhaConv || 'nova'; pintar(); };
+    lista.append(b);
+    [...convs].reverse().forEach(([id,ms]) => {
+      const u = ms[ms.length-1], c = el('button','conversa');
+      c.append(el('b','',ms[0].nome), el('span','',u.resposta ? '🤖 ' + u.resposta : u.texto));
+      c.onclick = () => { aberta = id; pintar(); };
+      lista.append(c);
+    });
+    return;
+  }
+  const t = Date.now()/1000;
+  (convs.get(aberta) || []).forEach(m => {
+    lista.append(el('div','bolha pessoa',m.texto));
+    if (m.resposta) lista.append(el('div','bolha robo',m.resposta));
+    else lista.append(el('small','', t >= m.ler ? 'robô está digitando...' : '✓ entregue, ele ainda não viu'));
+  });
+  lista.scrollTop = lista.scrollHeight;
+}
+$('abrir').onclick = () => { $('zap').hidden = false; novasNaoVistas = 0; aberta = null; pintar(); };
+$('fechar').onclick = () => { $('zap').hidden = true; };
+$('voltar').onclick = () => { aberta = null; pintar(); };
+$('som').onclick = () => { mudo = !mudo; $('som').textContent = mudo ? '🔕' : '🔔'; };
+$('apelido').value = ler('nome') || '';
+$('escrever').onsubmit = async ev => {
+  ev.preventDefault();
+  const nome = $('apelido').value.trim(), texto = $('texto').value.trim();
+  if (!nome || !texto) return avisar('Escreva seu apelido e a mensagem');
+  guardar('nome',nome);
+  if (!API){   // modo de teste: só neste aparelho, sem Gemini
+    const t = Date.now()/1000;
+    testes.push({id:testes.length+1, conv:'teste', nome, texto, em:t, ler:Math.ceil((t+25)/20)*20+12,
+                 depois:'Oi, ' + nome + '! Ainda estou em modo de teste, mas vi sua mensagem.'});
+    aberta = 'teste';
+  } else {
+    const botao = $('escrever').querySelector('button'); botao.disabled = true;
+    try {
+      const r = await (await fetch(API, {method:'POST', headers:{'Content-Type':'application/json'},
+                                          body:JSON.stringify({quem,nome,texto})})).json();
+      botao.disabled = false;
+      if (r.erro) return avisar(r.erro);
+      minhaConv = aberta = r.conv; guardar('conv', r.conv);
+    } catch { botao.disabled = false; return avisar('Não consegui enviar agora'); }
+  }
+  $('texto').value = ''; atualizar();
+};
+</script>
+</body>
+</html>
