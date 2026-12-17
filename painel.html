@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Painel privado do Insta</title>
+<style>
+body{margin:0 auto;max-width:520px;padding:16px;background:#12141c;color:#fff;font:15px/1.45 system-ui}
+section{background:#1d2030;border-radius:14px;padding:14px;margin-top:12px}h2{margin:0 0 8px;font-size:17px}
+canvas,video{width:100%;max-width:300px;display:block;margin:8px auto;border-radius:10px}
+button,input{font:600 15px system-ui;border:0;border-radius:10px;padding:11px;margin:4px 4px 0 0}button{background:#c13584;color:#fff}input{width:100%;box-sizing:border-box}
+p{white-space:pre-line;margin:6px 0}
+</style></head><body>
+<h1>📸 Meu Instagram</h1>
+<form id="entrar"><p>Escolha uma senha e use sempre a mesma. O plano é criado a partir dela, então só quem sabe a senha vê o mesmo que você. Ela não é salva no GitHub.</p><input id="senha" type="password" minlength="6" required placeholder="Senha (6 ou mais letras)"><button>Entrar</button></form>
+<div id="painel" hidden></div>
+<script type="module">
+import {gerador, um, texto, quadro, info, gravar as filmar} from './celular.js';
+const $ = id => document.getElementById(id);
+const ler = k => { try { return localStorage.getItem(k) || ''; } catch { return ''; } };
+const guardar = (k,v) => { try { localStorage.setItem(k,v); } catch {} };
+const hash = s => [...s].reduce((h,c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0;
+let senha = '', volta = 0;
+$('entrar').onsubmit = e => { e.preventDefault(); senha = $('senha').value; $('entrar').hidden = true; $('painel').hidden = false; montar(); };
+function sec(titulo, txt){ const s = document.createElement('section'), h = document.createElement('h2'), p = document.createElement('p'); h.textContent = titulo; p.textContent = txt || ''; s.append(h,p); $('painel').append(s); return s; }
+function btn(pai, rotulo, acao){ const b = document.createElement('button'); b.textContent = rotulo; b.onclick = () => acao(b); pai.append(b); return b; }
+const copiar = txt => b => navigator.clipboard.writeText(txt).then(() => b.textContent = '✔ Copiado');
+function baixar(url, nome){ const a = document.createElement('a'); a.href = url; a.download = nome; a.click(); }
+function arte(pai, w, h, n, frase, sub, nome){
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+  quadro(g, w, h, n, 2.3, false); texto(g, frase, w/2, h*.16, w*.82, w/14); if (sub) texto(g, sub, w/2, h*.84, w*.8, w/22, '#ffd666');
+  pai.append(c); btn(pai, '⬇ Baixar imagem', () => baixar(c.toDataURL('image/png'), nome + '.png'));
+}
+function gravar(n, frase, pai, b){
+  const c = document.createElement('canvas'); c.width = 720; c.height = 1280; const g = c.getContext('2d'); pai.append(c);
+  b.disabled = true; b.textContent = 'Gravando 12 s, deixe a tela aberta';
+  filmar(c, 12, 'reel', t => { quadro(g,720,1280,n,t,false); texto(g, frase, 360, 200, 600, 56); }, n, m => { b.textContent = m; b.disabled = false; });
+}
+function montar(){
+  const hoje = Math.floor((Date.now()/1000 - 10800)/86400), dia = hoje + volta;
+  const fixo = gerador(hash(senha)), r = gerador(hash(senha + '|' + dia));
+  $('painel').textContent = '';
+  const nav = sec('Plano de ' + new Date(dia*86400000).toLocaleDateString('pt-BR',{timeZone:'UTC'}) + (volta ? '' : ' (hoje)'));
+  btn(nav, '◀ Dia anterior', () => { volta--; montar(); }); if (volta < 0) btn(nav, 'Próximo ▶', () => { volta++; montar(); });
+  const nome = um(fixo,['Bip','Tico Lata','Nino Bot','Zeca Antena','Robi']), jeito = um(fixo,['fofo e curioso','engraçado e sem noção','sonhador e calmo']), cores = um(fixo,['azul e branco','roxo e neon','laranja de pôr do sol']);
+  const perfil = `Nome: ${nome}\nBio: 🤖 Um robozinho que mora num quarto 3D. Me segue pra ver eu aprender a ser gente.\n@ sugerido: ${nome.toLowerCase().replace(/ /g,'')}.robo${Math.floor(fixo()*90+10)}`;
+  btn(sec('Quem eu quero ser', perfil + `\nMeu jeito: ${jeito}. Minhas cores: ${cores}. Legendas curtas, sempre em primeira pessoa.`), 'Copiar perfil', copiar(perfil));
+  const tema = um(r,['o que aprendi hoje','meu quarto','uma dúvida sobre humanos','meu jogo favorito','a bonequinha','um sonho estranho','o céu da minha janela']);
+  const frase = um(r,['Hoje eu pensei muito sobre','Vem ver:','Preciso falar sobre','Meu dia foi sobre']) + ' ' + tema;
+  const legenda = `${frase} 🤖\n${um(r,['E você, o que acha?','Me conta nos comentários!','Manda pra um amigo curioso.'])}\n#robo #robozinho #aovivo #${um(r,['diario','curiosidade','fofura','tecnologia'])}`;
+  const n = Math.floor(r()*1e9);
+  const post = sec('Post de hoje', `Poste às ${um(r,['12h','18h','19h30','20h'])}.\n\n${legenda}`); btn(post,'Copiar legenda',copiar(legenda)); arte(post,1080,1350,n,frase,'','post');
+  const stories = sec('Stories de hoje', 'Poste na ordem e adicione o adesivo indicado.');
+  [['Bom dia! Como você acordou?','Adesivo: enquete 😄 / 😴'],['Me pergunta qualquer coisa sobre ' + tema,'Adesivo: caixinha de perguntas'],[um(r,['Me segue pra eu não ficar sozinho','Segue o robô e me vê crescer','Falta você me seguir']),'Adesivo: menção ao perfil']].forEach(([f,a],i) => {
+    const p = document.createElement('p'); p.textContent = `${i+1}. ${a}`; stories.append(p); arte(stories,1080,1920,n+i+1,f,'','story-'+(i+1)); });
+  const fr = info(n+9).legenda;
+  const reel = sec('Vídeo de hoje (Reel)', `12 segundos. Frase na tela: ${fr}\nUse um áudio em alta escolhido dentro do Instagram.`); btn(reel,'🎬 Criar e baixar vídeo', b => gravar(n+9, fr, reel, b));
+  const meus = ler('arrobas').split(/[\s,]+/).filter(Boolean);
+  const alvo = um(r,['quem desenha robôs','páginas de curiosidades','quem faz animação 3D','amigos seus que curtem jogos','criadores pequenos de tecnologia']);
+  const pedir = meus.length ? meus.map(a => [a,r()]).sort((a,b) => a[1]-b[1]).slice(0,3).map(x => x[0]) : [];
+  const seg = sec('Quem eu quero seguir', `Hoje procura ${alvo} e segue 3 pra mim, por favor 🥺` + (pedir.length ? '\nDa sua lista:' : '\nColoque abaixo os @ que você conhece e eu escolho 3 por dia.'));
+  pedir.forEach(a => btn(seg, 'Abrir ' + a, () => open('https://instagram.com/' + encodeURIComponent(a.replace('@','')), '_blank')));
+  const inp = document.createElement('input'); inp.placeholder = '@amigo1 @amigo2'; inp.value = ler('arrobas'); inp.onchange = () => { guardar('arrobas', inp.value); montar(); }; seg.append(inp);
+  const chave = 'feito' + dia;
+  btn(sec('Terminou?'), ler(chave) ? '✔ Dia concluído' : 'Marcar dia como feito', b => { guardar(chave,'1'); b.textContent = '✔ Dia concluído'; });
+}
+</script></body></html>

@@ -59,18 +59,33 @@
   #balao::after{content:"";position:absolute;left:50%;bottom:-8px;margin-left:-8px;border:8px solid transparent;border-bottom:0;border-top-color:#fff}
   #balao.pensando{background:#e9efff;font-style:italic;border-radius:22px}
   #balao.pensando::after{border-top-color:#e9efff}
+  #verCel{position:fixed;right:16px;top:calc(250px + env(safe-area-inset-top));z-index:2;border:0;border-radius:99px;padding:10px 16px;background:#000a;color:#fff;font:600 14px system-ui}
+  #cel{display:none;position:fixed;left:16px;top:calc(66px + env(safe-area-inset-top));z-index:2;width:min(34vw,180px);border:5px solid #15171d;border-radius:18px}
+  #cel.vendo{display:block}
+  #voz{position:fixed;right:16px;top:calc(296px + env(safe-area-inset-top));z-index:2;border:0;border-radius:99px;padding:10px 16px;background:#000a;color:#fff;font:600 14px system-ui}
+  #album{position:fixed;inset:0;z-index:8;background:#000e;overflow:auto;display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-content:flex-start;padding:60px 10px}
+  #album canvas{width:44%;max-width:240px;border:6px solid #fff;border-radius:6px}
+  #gravarVlog{position:fixed;left:16px;right:16px;bottom:calc(130px + env(safe-area-inset-bottom));z-index:4;border:0;border-radius:14px;padding:13px;background:#c13584;color:#fff;font:700 15px system-ui}
+  #verTV{position:fixed;right:16px;top:calc(342px + env(safe-area-inset-top));z-index:2;border:0;border-radius:99px;padding:10px 16px;background:#000a;color:#fff;font:600 14px system-ui}
+  /* nada na tela: tudo se abre tocando nas coisas do quarto */
+  #topo,#cam,#verDiario,#verLivros,#recados,#voz,#verCel,#verTV,#abrir,#cel,#jogo,body.pronto #status{display:none!important}
+  #jogo.aberto{display:block!important;width:min(calc(100vw - 38px),640px)}
 </style>
 </head>
 <body>
 <div class="box" id="topo"><span><i></i>AO VIVO</span><span id="hora"></span></div>
 <button id="cam">Câmera</button>
-<canvas id="jogo" width="320" height="200" onclick="this.classList.toggle('grande')"></canvas>
+<canvas id="jogo" width="320" height="200" onclick="this.classList.remove('aberto')"></canvas>
 <button id="verDiario">📔 Diário</button>
 <div id="livro" hidden></div>
 <button id="verLivros">📚 Livros</button>
 <button id="recados">💌 Receber recados</button>
 <div id="aviso" hidden></div>
 <div id="balao"></div>
+<button id="voz">🔈 Ligar voz</button>
+<button id="verTV">📺 TV</button>
+<button id="verCel">📱 Celular</button>
+<canvas id="cel" width="180" height="320" title="Abrir o celular"></canvas>
 <button id="abrir">💬 Zap do Robô</button>
 <div id="zap" hidden>
   <header><button id="voltar" aria-label="Voltar">‹</button><b id="titulo"></b><button id="som" aria-label="Vibração">🔔</button><button id="fechar" aria-label="Fechar">✕</button></header>
@@ -90,6 +105,9 @@
 <script type="module">
 const CDN = 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
 const THREE = await import(CDN).catch(() => import('https://unpkg.com/three@0.160.0/build/three.module.min.js'));
+const Cel = await import('./celular.js');
+const Mente = await import('./cerebro.js');
+const quer = n => Mente.decisao(Math.floor(n/15));
 let mensagens = [];
 let todas = [], estadosConv = {}, perfilAtual = null, carregou = false;   // todas = tudo que chegou; mensagens = só o que o robô enxerga (sem bloqueados)
 
@@ -371,48 +389,30 @@ function acorda(d){
 }
 const hm = h => { const m = Math.round(h*60) % 1440; return Math.floor(m/60) + 'h' + String(m%60).padStart(2,'0'); };
 function diario(t){
-  const d = Math.floor((t+FUSO)/86400);
-  return 'Hoje: acordar ' + hm(acorda(d)) + ' · dormir ' + hm(deita(d));
+  const d = quer(Math.floor(t/BLOCO));
+  return '🧠 Ele quis: ' + d.acao + ' · sente mais ' + d.forte + ' (' + d.nivel + '%)';
 }
-function dormindo(n){
-  const t = n*BLOCO, d = Math.floor((t+FUSO)/86400), h = horaDe(t);
-  if (h < acorda(d)){
-    if (h+24 < deita(d-1)) return false;               // virou a noite acordado
-    return sorte(Math.floor(t/900),13) > .06;          // às vezes perde o sono
-  }
-  if (h >= deita(d)) return true;
-  const cochilo = 13 + sorte(d,15)*3;                  // tem dia que dá vontade
-  return sorte(d,14) < .35 && h >= cochilo && h < cochilo + .3 + sorte(d,16);
-}
+const dormindo = n => quer(n).acao === 'dormir';
 
 const sessoes = new Map();
-function sessaoPC(w){   // às vezes dá vontade de jogar (nunca na hora de dormir)
-  if (!sessoes.has(w)){
-    let ok = sorte(w,31) < .3;
-    for (let i=0; ok && i<JANELA_PC; i++) ok = !dormindo(w*JANELA_PC+i);
-    sessoes.set(w,ok);
-  }
-  return sessoes.get(w);
-}
+const sessaoPC = w => Mente.decisao(w).acao === 'jogar';
 // ---- estudo: às vezes bate uma curiosidade e ele vai estudar no computador; depois escreve no livro ----
 const estudos = new Map();
-function sessaoEstudo(w){   // uma sessão de estudo = 15 blocos (5 min), nunca na hora de dormir nem de jogar
-  if (!estudos.has(w)){
-    let ok = sorte(w,33) < .035 && !sessaoPC(w);
-    for (let i=0; ok && i<JANELA_PC; i++) ok = !dormindo(w*JANELA_PC+i);
-    estudos.set(w,ok);
-  }
-  return estudos.get(w);
-}
+const sessaoEstudo = w => Mente.decisao(w).acao === 'estudar';
 // logo depois de estudar ele senta na escrivaninha (1 minuto) e escreve no livro
 const escreveLivro = n => { const w = Math.floor(n/JANELA_PC); return n - w*JANELA_PC < 3 && sessaoEstudo(w-1) && !sessaoPC(w) && !sessaoEstudo(w); };
-const noPC = tipo => tipo === 'jogar' || tipo === 'mensagem' || tipo === 'estudar';
+const noPC = tipo => tipo === 'jogar' || tipo === 'estudar';
+const noCel = tipo => tipo === 'mensagem' || tipo === 'tiktok';
+const NO_CHAO = {x:.5, z:.9};   // onde ele senta pra mexer no celular
+const ehSelfie = n => TESTE === '?selfie' || (n % 15 === 0 && quer(n).acao === 'selfie');
+const VLOG = {x:.1, z:.1};
+const SOFA = {x:-1.2, z:-.25};
+// vício: tem dia que ele gruda nos influencers, principalmente de noite
 
 // ---- bonequinha: ele senta do lado dela e conversa (ela só escuta) ----
 const BONECA = {x:2.3, z:-2.3};
 const SENTA_CONV = {x:1.35, z:-1.35};
 const JANELA_CONV = 9;                                   // uma visita = 9 pausas (3 minutos)
-const sessaoConversa = w => TESTE === '?conversa' || sorte(w,52) < .12;
 
 // ---- LED das paredes: o robô decide quando mexer no controle e que cor escolher ----
 const CONTROLE = {x:-2.4, z:.4};     // onde ele para, na frente do controle (em cima da mesa)
@@ -422,7 +422,7 @@ const PALETA = [
   {nome:'branco quente', hex:0xffd9a0}, {nome:'vermelho', hex:0xff3040}, {nome:'arco-íris', hex:'arco'}
 ];
 // esta pausa (bloco) é de mexer no controle? (nunca dormindo nem jogando)
-const ehControle = n => TESTE === '?led' || (!dormindo(n) && !sessaoPC(Math.floor(n/JANELA_PC)) && !sessaoEstudo(Math.floor(n/JANELA_PC)) && !escreveLivro(n) && sorte(n,41) < .04);
+const ehControle = n => TESTE === '?led' || (n % 15 === 0 && quer(n).acao === 'controle');
 const escolhaLed = n => sorte(n,42) < .22 ? null : PALETA[Math.floor(sorte(n,43)*PALETA.length)];   // null = desligar
 const ledCache = new Map();
 function ledAntes(n){   // como o LED estava quando este bloco começou
@@ -440,21 +440,21 @@ function plano(n){
   if (TESTE === '?led') return {tipo:'controle', x:CONTROLE.x, z:CONTROLE.z, olhar:-Math.PI/2};
   if (TESTE === '?estudo') return {tipo:'estudar', x:CADEIRA.x, z:CADEIRA.z, olhar:-Math.PI/2};
   if (TESTE === '?conversa') return {tipo:'conversar', x:SENTA_CONV.x, z:SENTA_CONV.z, olhar:Math.atan2(BONECA.x-SENTA_CONV.x, BONECA.z-SENTA_CONV.z)};
-  if (lendo(n)) return {tipo:'mensagem', x:CADEIRA.x, z:CADEIRA.z, olhar:-Math.PI/2};
-  if (dormindo(n)) return {tipo:'dormir', x:CAMA.x, z:CAMA.z, olhar:Math.PI/2};
-  if (sessaoPC(Math.floor(n/JANELA_PC))) return {tipo:'jogar', x:CADEIRA.x, z:CADEIRA.z, olhar:-Math.PI/2};
-  if (sessaoEstudo(Math.floor(n/JANELA_PC))) return {tipo:'estudar', x:CADEIRA.x, z:CADEIRA.z, olhar:-Math.PI/2};
-  if (escreveLivro(n)) return {tipo:'diario', x:ESCRIVANINHA.x, z:ESCRIVANINHA.z, olhar:0};
-  if (ehControle(n)) return {tipo:'controle', x:CONTROLE.x, z:CONTROLE.z, olhar:-Math.PI/2};
-  if (sessaoConversa(Math.floor(n/JANELA_CONV))) return {tipo:'conversar', x:SENTA_CONV.x, z:SENTA_CONV.z, olhar:Math.atan2(BONECA.x-SENTA_CONV.x, BONECA.z-SENTA_CONV.z)};
-  if (TESTE === '?diario' || sorte(n,81) < .08) return {tipo:'diario', x:ESCRIVANINHA.x, z:ESCRIVANINHA.z, olhar:0};
-  const r = sorte(n,1);
-  if (r < .18) return {tipo:'janela', x:(sorte(n,2)-.5)*1.6, z:-2.8, olhar:Math.PI};
-  const h = horaDe(n*BLOCO), d = Math.floor((n*BLOCO+FUSO)/86400);
+  if (lendo(n)) return {tipo:'mensagem', x:NO_CHAO.x, z:NO_CHAO.z, olhar:Math.PI/4};
+  const vai = (tipo, p, olhar) => ({tipo, x:p.x, z:p.z, olhar});
+  const q = TESTE === '?vlog' ? 'vlog' : TESTE === '?tv' ? 'tv' : TESTE === '?cel' ? 'celular' : TESTE === '?diario' ? 'diario' : quer(n).acao;   // a rede neural decide
+  if (q === 'dormir') return vai('dormir', CAMA, Math.PI/2);
+  if (q === 'jogar') return vai('jogar', CADEIRA, -Math.PI/2);
+  if (q === 'estudar') return vai('estudar', CADEIRA, -Math.PI/2);
+  if (escreveLivro(n) || q === 'diario') return vai('diario', ESCRIVANINHA, 0);
+  if (ehControle(n)) return vai('controle', CONTROLE, -Math.PI/2);
+  if (q === 'conversar') return vai('conversar', SENTA_CONV, Math.atan2(BONECA.x-SENTA_CONV.x, BONECA.z-SENTA_CONV.z));
+  if (q === 'vlog') return vai('vlog', VLOG, Math.PI/4);
+  if (ehSelfie(n)) return vai('selfie', VLOG, Math.PI/4);
+  if (q === 'tv') return vai('tv', SOFA, -Math.PI/2);
+  if (q === 'celular') return vai('tiktok', NO_CHAO, Math.PI/4);
+  if (q === 'janela') return {tipo:'janela', x:(sorte(n,2)-.5)*1.6, z:-2.8, olhar:Math.PI};
   const tipos = ['olhar','pensar','alongar','sentar','acenar','parado'];
-  // o humor do dia e a hora puxam as escolhas dele
-  tipos.push(tipos[Math.floor(sorte(d,17)*tipos.length)]);
-  if (h < 11) tipos.push('alongar'); else if (h >= 19 || h < 5) tipos.push('sentar','pensar');
   const tipo = tipos[Math.floor(sorte(n,4)*tipos.length)];
   let px = -1.5 + sorte(n,2)*4.2;       // não atravessa a cama
   let pz = (sorte(n,3)-.5)*5.4;
@@ -499,9 +499,9 @@ function estado(t){
     e.pose = de.tipo === 'dormir' ? 1 : Math.min(1, Math.max(0, (s-chegou-1)/DEITAR));
   } else if (noPC(p.tipo)){
     e.pose = noPC(de.tipo) ? 1 : Math.min(1, Math.max(0, (s-chegou-.5)/1.2));
-  } else if (p.tipo === 'conversar'){
-    const depois = plano(n+1).tipo === 'conversar';
-    const entra = de.tipo === 'conversar' ? 1 : (e.tipo !== 'andar' && s >= chegou) ? suave((s-chegou-.5)/1.5) : 0;
+  } else if (p.tipo === 'conversar' || p.tipo === 'vlog' || p.tipo === 'tv' || noCel(p.tipo)){
+    const depois = plano(n+1).tipo === p.tipo;
+    const entra = de.tipo === p.tipo ? 1 : (e.tipo !== 'andar' && s >= chegou) ? suave((s-chegou-.5)/1.5) : 0;
     e.pose = Math.min(entra, depois ? 1 : suave((BLOCO-.2-s)/1.5));
   } else if (e.tipo !== 'andar' && s >= chegou){
     const fim = plano(n+1).tipo === 'dormir' ? BLOCO : BLOCO - .2;
@@ -517,7 +517,7 @@ const FRASES = {
   sentar:'🧘 Sentado no chão, descansando', acenar:'👋 Dando um oi pra quem está assistindo',
   parado:'🙂 De boa, parado um pouco', janela:'🪟 Olhando pela janela',
   dormir:'😴 Dormindo, porque deu vontade', acordar:'🥱 Decidiu levantar', deitar:'🛏️ Indo deitar',
-  controle:'🎛️ Mexendo no controle do LED', conversar:'💬 Conversando com a bonequinha (ela só escuta)', jogar:'🎮 Jogando no computador', estudar:'📖 Estudando no computador', diario:'📔 Escrevendo no diário', levantar:'🪑 Levantando do computador', mensagem:'💬 Vendo as mensagens'
+  controle:'🎛️ Mexendo no controle do LED', conversar:'💬 Conversando com a bonequinha (ela só escuta)', jogar:'🎮 Jogando no computador', estudar:'📖 Estudando no computador', diario:'📔 Escrevendo no diário', levantar:'🪑 Levantando do computador', mensagem:'📱 Respondendo mensagens no celular', tiktok:'📱 Assistindo vídeos no celular', vlog:'🎥 Gravando um vídeo', selfie:'🤳 Tirando uma selfie', tv:'📺 Vendo TV e trocando de canal'
 };
 
 /* ===== CENA ===== */
@@ -1550,16 +1550,106 @@ function aplicarLed(t, alvo, h){
   glowMat.color.copy(ledCor); glowMat.opacity = .5*ledNivel*(.55+.45*noite);
   luzesLed.forEach(l => { l.color.copy(ledCor); l.intensity = 7*ledNivel*(.3+.7*noite); });
 }
+const telaCel = document.getElementById('cel'), gc = telaCel.getContext('2d');
+const texCel = new THREE.CanvasTexture(telaCel); texCel.colorSpace = THREE.SRGBColorSpace;
+const fone = new THREE.Group(); corpo.add(fone); fone.position.set(0,.93,.46); fone.rotation.x = .5;
+redonda(.2,.34,.025,.012,PRETO,0,0,0,fone);
+const visor = new THREE.Mesh(new THREE.PlaneGeometry(.175,.31), new THREE.MeshBasicMaterial({map:texCel, toneMapped:false}));
+visor.position.z = -.014; visor.rotation.y = Math.PI; fone.add(visor);
+const costas = visor.clone(); costas.position.z = .014; costas.rotation.y = 0; fone.add(costas);
+document.getElementById('verCel').onclick = telaCel.onclick = () => Cel.abrirCelular();
 const txt = document.getElementById('status'), relogio = document.getElementById('hora');
 let ultimo = '', placar = '', contado = 0;
 const TESTE = typeof location !== 'undefined' ? location.search : '';
+const VlogMod = await import('./vlog.js');
+const V = VlogMod.criar({THREE, cena, camera, renderer, cabeca, corpo, pernas, bracos, fone, Cel, sorte});
+let fimVlog = 0, replay = null, comVoz = false, falado = '', pedirAlbum = false, gravacao = null;
+document.getElementById('voz').onclick = ev => { comVoz = !comVoz; ev.target.textContent = comVoz ? '🔊 Voz ligada' : '🔈 Ligar voz'; if (comVoz){ Cel.audio(); Cel.falar('Oi! Agora você me escuta.'); } else window.speechSynthesis?.cancel(); };
+addEventListener('ver-selfies', () => pedirAlbum = true);
+addEventListener('ver-vlog', () => {
+  replay = {ini:Date.now()/1000, w:Math.floor(Date.now()/180000)}; comVoz = true;
+  const b = document.createElement('button'); b.id = 'gravarVlog'; b.textContent = '⬇ Gravar e baixar (40 s)';
+  b.onclick = () => {
+    const c = document.createElement('canvas'); c.width = 720; c.height = 1280; const g = c.getContext('2d'); let ultima = '';
+    clearTimeout(fimVlog); fimVlog = setTimeout(() => { replay = null; b.remove(); }, 50000); replay.ini = Date.now()/1000; b.disabled = true; b.textContent = 'Gravando...';
+    gravacao = (saida) => { const o = renderer.domElement, h = Math.min(o.height, o.width*16/9), w = h*9/16;
+      g.drawImage(o, (o.width-w)/2, (o.height-h)/2, w, h, 0, 0, 720, 1280);
+      if (balaoAtual){ Cel.texto(g, balaoAtual, 360, 980, 620, 40); if (balaoAtual !== ultima) Cel.bipes(ultima = balaoAtual, saida); } };
+    let fonte = null;
+    Cel.gravar(c, 40, 'vlog', (x, saida) => fonte = saida, replay.w, m => { gravacao = null; b.textContent = m; });
+    const passo = gravacao; gravacao = passo && (() => passo(fonte));
+  };
+  document.body.append(b);
+  fimVlog = setTimeout(() => { replay = null; b.remove(); }, 90000);
+});
+function album(){   // as últimas selfies que ele tirou
+  const d = document.createElement('div'); d.id = 'album';
+  const fechar = document.createElement('button'); fechar.textContent = '✕ Fechar'; fechar.style.cssText = 'position:fixed;top:14px;right:14px;padding:10px'; fechar.onclick = () => d.remove(); d.append(fechar);
+  for (let n = Math.floor(Date.now()/20000), achou = 0; achou < 6 && n > 0; n--){
+    if (!ehSelfie(n) || plano(n).tipo !== 'selfie') continue; achou++;
+    d.append(V.foto(n, s => { robo.position.set(VLOG.x,0,VLOG.z); robo.rotation.y = Math.PI/4 + (sorte(s,99)-.5); corpo.position.set(0,0,0); corpo.rotation.set(0,0,0);
+      pernas.forEach(p => { p.rotation.set(0,0,0); p.meio.rotation.set(0,0,0); }); bracos[0].rotation.set(0,0,sorte(s,100) < .5 ? -2.4 : -.1); cabeca.rotation.set(-.08,.1,(sorte(s,101)-.5)*.5); }));
+  }
+  document.body.append(d);
+}
+const TV = await import('./tv.js');
+const tvTela = document.createElement('canvas'); tvTela.width = 320; tvTela.height = 180;
+const gtv = tvTela.getContext('2d'), tvTex = new THREE.CanvasTexture(tvTela); tvTex.colorSpace = THREE.SRGBColorSpace;
+// presa na parede esquerda, pra sumir junto com ela quando a câmera passa por trás
+redonda(.06,.7,1.18,.02,PRETO,-3.47,1.45,-.25,paredes[2]);
+const tvVidro = new THREE.Mesh(new THREE.PlaneGeometry(1.1,.62), new THREE.MeshBasicMaterial({map:tvTex, toneMapped:false}));
+tvVidro.position.set(-3.43,1.45,-.25); tvVidro.rotation.y = Math.PI/2; paredes[2].add(tvVidro);
+const remoto = caixa(.05,.02,.16,PRETO,0,-.31,0,bracos[1].meio);
+const tvEstado = {canal:null, ligada:false, auto: t => quer(Math.floor(t/BLOCO)).canal};
+function vicio(t){   // quanto das últimas 3 horas ele passou nos vídeos
+  const w = Math.floor(t/300); let v = 0; for (let i=0;i<36;i++) if (Mente.decisao(w-i).acao === 'celular') v++;
+  return Math.min(100, v*10);
+}
+document.getElementById('verTV').onclick = () => TV.abrirTV(tvEstado);
+/* ===== TOCAR NAS COISAS ===== */
+const marcar = (obj, o_que) => (obj.userData.toque = o_que, obj);
+const prateleira = marcar(new THREE.Group(), 'verDiario'); paredes[0].add(prateleira);
+redonda(.8,1.25,.22,.02,MADEIRA,-1.55,.63,-3.38,prateleira);
+[.28,.66,1.04].forEach((y,a) => { for (let i=0;i<8;i++) caixa(.065,.24+(i%3)*.02,.06,mat([0x8a2f3b,0x3b5b92,0x3fbf5a,0xffd23f][(i+a)%4]),-1.84+i*.083,y,-3.25,prateleira); });
+const caderno3d = marcar(new THREE.Group(), 'verLivros'); cena.add(caderno3d);
+caixa(.3,.09,.26,mat(0x3b5b92),.4,.88,3.05,caderno3d);
+const carta = marcar(new THREE.Group(), 'recados'); cena.add(carta);
+caixa(.26,.02,.17,mat(0xffffff),1.08,.85,3.1,carta); caixa(.05,.025,.05,mat(0xe0483e),1.08,.853,3.1,carta);
+const foneMesa = marcar(new THREE.Group(), 'verCel'); cena.add(foneMesa);
+redonda(.34,.03,.2,.012,PRETO,-2.85,.86,2.08,foneMesa);
+marcar(robo,'abrir'); marcar(cabeca,'voz'); marcar(fone,'verCel'); marcar(tela3d,'jogo'); marcar(monitor,'jogo'); marcar(tvVidro,'verTV');
+const vidraca = marcar(new THREE.Group(), 'cam'); paredes[0].add(vidraca);
+caixa(1.9,1,.01,new THREE.MeshBasicMaterial({visible:false}),0,1.35,-3.4,vidraca);
+const raio = new THREE.Raycaster(), ponto = new THREE.Vector2();
+let apertou = null, jaTocou = false;
+function tocar(x,y){
+  ponto.set(x/innerWidth*2-1, 1-y/innerHeight*2); raio.setFromCamera(ponto, camera);
+  for (const h of raio.intersectObjects(cena.children, true)){
+    let visivel = true, alvo = null;
+    for (let o = h.object; o; o = o.parent){ visivel &&= o.visible; alvo ||= o.userData.toque; }
+    if (!visivel || h.object.material.transparent) continue;
+    if (!jaTocou && alvo !== 'voz') document.getElementById('voz').click();   // o navegador só libera som depois de um toque
+    jaTocou = true;
+    if (alvo === 'jogo') document.getElementById('jogo').classList.toggle('aberto');
+    else if (alvo) document.getElementById(alvo).click();
+    return;
+  }
+}
+renderer.domElement.addEventListener('pointerdown', ev => apertou = ev.isPrimary ? {x:ev.clientX, y:ev.clientY, t:ev.timeStamp} : null);
+renderer.domElement.addEventListener('pointerup', ev => {
+  if (apertou && ev.isPrimary && ev.timeStamp - apertou.t < 400 && Math.hypot(ev.clientX-apertou.x, ev.clientY-apertou.y) < 9) tocar(ev.clientX, ev.clientY);
+  apertou = null;
+});
 renderer.setAnimationLoop(() => {
+  foneMesa.visible = !fone.visible; document.body.classList.add('pronto');
+  if (pedirAlbum){ pedirAlbum = false; album(); }
   const t = Date.now()/1000;
   // abrir o site com ?cama no final do link mostra o deitar e levantar em repetição
   const e = TESTE === '?cama' ? {x:CAMA.x, z:CAMA.z, yaw:Math.PI/2, passo:0, anda:0, tipo:'dormir', s:0,
                      pose:Math.min(1, Math.max(0, 1.6 - Math.abs(t%14 - 7)/DEITAR*1.6))}
           : TESTE === '?pc' ? {x:CADEIRA.x, z:CADEIRA.z, yaw:-Math.PI/2, passo:0, anda:0, tipo:'jogar', s:0, pose:1}
           : estado(t);
+  if (replay) Object.assign(e, {tipo:'vlog', x:VLOG.x, z:VLOG.z, yaw:Math.PI/4, pose:1, anda:0, passo:0});
   const k = e.pose;
   robo.position.set(e.x,0,e.z); robo.rotation.y = e.yaw;
   corpo.position.set(0, Math.sin(t*2)*.008 + Math.abs(Math.sin(e.passo))*.045*e.anda, 0);
@@ -1667,16 +1757,21 @@ renderer.setAnimationLoop(() => {
   coberta.visible = cobre > 0; coberta.scale.y = Math.max(.05,cobre); dobrada.visible = !coberta.visible;
   let fim = rodarJogo(t, e.tipo === 'jogar' && k > .95);
   const nova = mensagens.find(m => t < m.ler);             // chegou e ele ainda não viu
-  if (e.tipo === 'mensagem' && k > .95){
-    telaZap(t); fim = null;
-    const m = lendo(Math.floor(t/BLOCO)), p = m && !m.ins && pesquisar(m);
-    if (p && t - m.ler >= 4){
-      telaNavegador(p, t - m.ler);
-      const respondeu = p.pronto && t - m.ler >= 16;
-      balaoTxt = respondeu ? p.resposta : 'Hmm, deixa eu pesquisar isso...'; pensando = !respondeu;
-    } else if (m && m.ins && t - m.ler >= 3 && t - m.ler < 14) balaoTxt = ['Hmpf... que grosseria.','Já avisei, hein.','Agora eu me irritei!','Cansei! Vou bloquear.'][Math.min(3, Math.max(0, m.nivel-1))];
+  const comCel = noCel(e.tipo) && k > .6;
+  fone.visible = comCel; telaCel.classList.toggle('vendo', comCel);
+  if (comCel){
+    if (e.tipo === 'tiktok') Cel.quadro(gc, 180, 320, Math.floor(t/Cel.DURA), t % Cel.DURA);
+    const m = e.tipo === 'mensagem' && lendo(Math.floor(t/BLOCO));
+    if (m){
+      const p = !m.ins && pesquisar(m), achou = p && p.pronto && t - m.ler >= 16;
+      Cel.telaZap(gc, m, achou || t >= m.ler, achou ? p.resposta : respostaDe(m,t) || '...');
+      if (p && t - m.ler >= 4){ balaoTxt = achou ? p.resposta : 'Hmm, deixa eu pesquisar isso...'; pensando = !achou; }
+      else if (m.ins && t - m.ler >= 3 && t - m.ler < 14) balaoTxt = ['Hmpf... que grosseria.','Já avisei, hein.','Agora eu me irritei!','Cansei! Vou bloquear.'][Math.min(3, Math.max(0, m.nivel-1))];
+    }
+    texCel.needsUpdate = true;
   }
-  else if (e.tipo === 'estudar' && k > .95){   // estudando no computador
+  if (e.tipo === 'tiktok' && nova) notificacao(nova.nome);
+  if (e.tipo === 'estudar' && k > .95){   // estudando no computador
     const w = Math.floor(nBl/JANELA_PC), est = estudoAtual(w), wk = lerWiki(est.tema), dtE = t - w*JANELA_PC*BLOCO;
     telaEstudo(est, wk, dtE); jogoTela.classList.add('vendo'); fim = null;
     balaoTxt = balaoEstudo(est, wk, dtE);
@@ -1695,6 +1790,33 @@ renderer.setAnimationLoop(() => {
     if (fim === 'venceu'){ bracos[0].rotation.z = -2.6; bracos[1].rotation.z = 2.6; }   // comemora
     if (fim === 'perdeu') cabeca.rotation.x = .4;                                      // lamenta
   }
+  if (noCel(e.tipo)){   // sentado no chão, segurando o celular
+    corpo.position.y -= .56*k;
+    pernas.forEach(p => { p.rotation.x = -1.57*k; p.meio.rotation.x = .1*k; });
+    bracos.forEach((b,i) => { b.rotation.set(-.55*k,0,(i ? -.28 : .28)*k); b.meio.rotation.set(-1.25*k,0,0); });
+    cabeca.rotation.set(.3*k,0,0);
+  }
+  const dtV = replay ? 10 + t - replay.ini : t % 300;
+  e.w = replay ? replay.w : Math.floor(t/300);
+  const dito = V.anima(e, e.pose, t, dtV);
+  if (dito){ balaoTxt = dito; pensando = false; }
+  const vendoTV = e.tipo === 'tv' && k > .6;
+  remoto.visible = vendoTV;
+  if (e.tipo === 'tv'){   // sentado no chão, com o controle na mão
+    corpo.position.y -= .56*k;
+    pernas.forEach(p => { p.rotation.x = -1.57*k; p.meio.rotation.x = .1*k; });
+    const troca = (t % 25) < 1.5 ? 1 : 0;   // levanta o controle na hora de mudar de canal
+    bracos[1].rotation.set((-.5 - .7*troca)*k,0,0); bracos[1].meio.rotation.set(-.8*k,0,0);
+    cabeca.rotation.set(-.12*k,0,0);
+    if (vendoTV && (t % 25) < 3 && tvEstado.canal === null){ balaoTxt = 'Vou ver o canal ' + (tvEstado.auto(t)+1) + '!'; pensando = false; }
+  }
+  if (vendoTV || tvEstado.ligada) TV.programa(gtv, tvEstado.canal ?? tvEstado.auto(t), t);
+  else { gtv.fillStyle = '#05060a'; gtv.fillRect(0,0,320,180); }
+  tvTex.needsUpdate = true;
+  if (e.tipo === 'tiktok' && k > .8){   // entende o que viu e comenta
+    const n = Math.floor(t/Cel.DURA), inf = Cel.INFLUENCERS[Cel.influencerDe(n)], s = t % Cel.DURA;
+    if (s > 5){ balaoTxt = vicio(t) > 60 && s > 9 ? 'Só mais um vídeo... só mais um.' : inf[0] + ': ' + inf[4]; pensando = false; }
+  }
   const dorme = e.tipo === 'dormir' && k > .5;
   olhos.forEach(o => o.scale.y = dorme || (t % 4.3) < .13 ? .12 : 1);
   antena.scale.setScalar(dorme ? .7 : 1 + Math.sin(t*3)*.12);
@@ -1712,14 +1834,18 @@ renderer.setAnimationLoop(() => {
   bOlhos.forEach(o => o.scale.y = (t % 5.3) < .13 ? .12 : 1);
   bAntena.scale.setScalar(1 + Math.sin(t*2.4)*.1);
   filmar(t);
+  if (replay) V.olharPraMim(2.2, .25);
   atualizarBalao(balaoTxt, pensando);
+  if (comVoz && balaoTxt && !pensando && balaoTxt !== falado && !gravacao) Cel.falar(balaoTxt);
+  falado = balaoTxt;
   const h = TESTE === '?led' ? 22 : horaDe(t); luz(h);   // ?led: sempre de noite, pra ver o brilho
   aplicarLed(t, ledAlvo, h);
   if (t - contado > 1 || !placar){ placar = placarDoDia(t); contado = t; }
-  const linha = FRASES[e.tipo === 'dormir' && k < 1 ? 'deitar' : e.tipo] + (e.tipo === 'jogar' && partida ? ': ' + JOGOS[partida.tipo] : '') + '\n' + (e.tipo === 'jogar' ? placar : e.tipo === 'controle' ? ledTexto : e.tipo === 'estudar' ? 'Curioso sobre: ' + estudoAtual(Math.floor(Math.floor(t/BLOCO)/JANELA_PC)).tema : diario(t));
+  const linha = FRASES[e.tipo === 'dormir' && k < 1 ? 'deitar' : e.tipo] + (e.tipo === 'jogar' && partida ? ': ' + JOGOS[partida.tipo] : '') + '\n' + (e.tipo === 'jogar' ? placar : e.tipo === 'controle' ? ledTexto : noCel(e.tipo) ? 'Vício em vídeos: ' + vicio(t) + '% · mania de hoje: ' + Cel.INFLUENCERS[Cel.favorito(diaDe(t))][0] : e.tipo === 'tv' ? 'Na TV: ' + TV.agoraNa(tvEstado.canal ?? tvEstado.auto(t), t).nome : e.tipo === 'estudar' ? 'Curioso sobre: ' + estudoAtual(Math.floor(Math.floor(t/BLOCO)/JANELA_PC)).tema : diario(t));
   if (linha !== ultimo) txt.textContent = ultimo = linha;
   relogio.textContent = String(Math.floor(h)).padStart(2,'0') + ':' + String(Math.floor(h*60)%60).padStart(2,'0');
   renderer.render(cena,camera);
+  if (gravacao) gravacao();
 });
 
 /* ===== RECADOS NO CELULAR (só pra quem tocar no botão) ===== */
@@ -1775,11 +1901,10 @@ function receber(lista){
   for (const m of lista){
     if (!conhecidas.has(m.id)){
       conhecidas.add(m.id);
-      if (!primeira){ avisar('🔔 Nova mensagem de ' + m.nome); if ($('zap').hidden) novasNaoVistas++; }
+      if (!primeira && $('zap').hidden) novasNaoVistas++;
     }
     if (respostaDe(m, agoraT) && !respondidas.has(m.id)){
       respondidas.add(m.id);
-      if (!primeira) avisar('🤖 O robô respondeu ' + m.nome);
     }
   }
   primeira = false; pintar();

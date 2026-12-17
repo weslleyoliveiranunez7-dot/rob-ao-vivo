@@ -32,3 +32,9 @@ Para apagar uma mensagem: abra o D1 `zap` > Console e rode `DELETE FROM msgs WHE
 ## Testes rápidos
 - `?pc` no final do link: ele joga sem parar
 - `?cama` no final do link: deita e levanta em repetição
+
+## Celular do robô
+- `?cel` no final do link: ele fica no celular
+- Vídeos infinitos e influencers: botão 📱 Celular
+- TV com grade diária: botão 📺 TV (teste: ?tv)
+- Painel do Instagram: `painel.html` (o robô não posta nem segue sozinho; você baixa e publica)
