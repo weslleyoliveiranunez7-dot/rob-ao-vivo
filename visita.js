@@ -1,7 +1,7 @@
 // VISITA: entrar no quarto em primeira pessoa, conversar ao vivo, pedir coisas e escrever no livro de visitas.
 // Tudo que o robô faz aqui é feito de verdade: pesquisa no computador, escreve na mesinha, vê TV no sofá.
 // Cole aqui o endereço do Worker de servidor-visita.js (ex: https://visita.seunome.workers.dev). Vazio = respostas locais e dados só neste aparelho.
-const VAPI = '';
+const VAPI = 'https://visita.gracanunes848.workers.dev';
 let remotas = null;
 if (VAPI) fetch(VAPI + '/visitas').then(r => r.json()).then(j => { if (Array.isArray(j)) remotas = j.map(x => ({...x, gostou:!!x.gostou})); }).catch(() => {});
 const envia = (rota, corpo) => { if (VAPI) fetch(VAPI + rota, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(corpo)}).catch(() => {}); };
