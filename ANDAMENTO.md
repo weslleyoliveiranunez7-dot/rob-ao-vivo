@@ -35,3 +35,13 @@ Site estático no GitHub Pages: index.html (quarto 3D, Three.js, tudo calculado 
 ## Etapa 6 (feita)
 - Sem botões na tela. Tocar: estante = diário, caderno = livros, carta = recados, celular = celular, TV = televisão, monitor = jogo, janela = câmera, corpo dele = Zap, cabeça = voz
 - Falta testar os toques no aparelho
+
+## Etapa 7 (feita)
+- Só sobrou um botão na tela: ⚙️ ADM (abre painel.html). Todo o resto continua por toque nas coisas do quarto
+- Porta no canto do fundo (parede de trás, à direita): tocar = VISITAR. visita.js: primeira pessoa (arrastar esq. = andar, dir. = olhar, WASD no PC), colisão com móveis, conversa ao vivo
+- Na visita ele PARA a rotina e vem receber; se estiver dormindo, só dá pra deixar recado. Pedidos de verdade: "pesquisa sobre X" (vai ao computador, lê a Wikipédia), "escreve no diário" (mesinha), "joga" (computador), "tv" (sofá)
+- Livro de visitas na mesinha (botão ✍️). Se a visita agradar (educação, conversa, tempo, recado), ele vai à mesinha e escreve no diário; vira a seção "Visitas" do diário
+- Falta: guardar visitas/livro no servidor (hoje só neste aparelho) e usar o Gemini nas respostas ao vivo (hoje respostas locais por regras)
+- Menos travamento: celular com pixel 1.1 e sem antialias, sombras menores, TV e jogo só redesenham quando precisa, qualidade cai sozinha se o FPS ficar < 28
+- mp4: celular.js escolhe mp4/H.264 primeiro. ADM tem atalhos para selfies (PNG) e vlog (MP4)
+- Falta testar tudo num aparelho real (não consegui renderizar o 3D aqui)

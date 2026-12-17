@@ -132,7 +132,7 @@ export function gravar(canvas, segundos, nome, desenhar, semente, aoFim){
   if (!window.MediaRecorder) return aoFim('Este navegador não grava vídeo');
   const saida = audio().createMediaStreamDestination(), fluxo = canvas.captureStream(30);
   saida.stream.getAudioTracks().forEach(a => fluxo.addTrack(a));
-  const tipo = ['video/mp4','video/webm'].find(x => MediaRecorder.isTypeSupported(x)), rec = new MediaRecorder(fluxo, {mimeType:tipo}), partes = [];
+  const tipo = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(x => MediaRecorder.isTypeSupported(x)), rec = new MediaRecorder(fluxo, {mimeType:tipo}), partes = [];
   const parar = musica(semente, saida), t0 = performance.now();
   rec.ondataavailable = e => partes.push(e.data);
   rec.onstop = () => { parar(); const ext = tipo.includes('mp4') ? 'mp4' : 'webm', a = document.createElement('a');

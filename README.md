@@ -38,3 +38,9 @@ Para apagar uma mensagem: abra o D1 `zap` > Console e rode `DELETE FROM msgs WHE
 - Vídeos infinitos e influencers: botão 📱 Celular
 - TV com grade diária: botão 📺 TV (teste: ?tv)
 - Painel do Instagram: `painel.html` (o robô não posta nem segue sozinho; você baixa e publica)
+
+## Ligar a visita com Gemini e livro compartilhado (grátis)
+1. No Cloudflare crie um Worker novo, cole `servidor-visita.js` e publique.
+2. Bindings: ligue o banco D1 (pode ser o `zap`) com o nome `DB`. Variables and Secrets: `GEMINI_KEY` (Secret) e `SITE` (`https://SEU-USUARIO.github.io`).
+3. No `visita.js`, cole o endereço do Worker em `const VAPI = ''`.
+Sem isso a visita funciona com respostas locais e o livro fica só no aparelho.
